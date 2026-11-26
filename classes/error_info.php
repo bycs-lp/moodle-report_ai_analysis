@@ -52,6 +52,7 @@ final class error_info {
         'error_source_forbidden',
         'error_task_changed',
         'error_terms_not_accepted',
+        'error_too_many_subjects',
         'error_unknown',
     ];
 

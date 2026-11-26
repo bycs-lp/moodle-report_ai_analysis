@@ -360,6 +360,14 @@ class create_form extends \moodleform {
         if ($this->availability['state'] !== 'available') {
             $errors['prompt'] = get_string('aiunavailable', 'report_ai_analysis');
         }
+        if (!$errors && ($data['analysis_mode'] ?? '') === scope_builder::ANALYSIS_MODE_INDIVIDUAL) {
+            // Each participant causes a request; reject oversized selections before any quota is used.
+            $maximum = scope_builder::get_max_individual_subjects();
+            if (count($this->get_scope((object) $data)->get_participants_in_scope()) > $maximum) {
+                $field = empty($data['all_participants']) ? 'participants' : 'analysis_mode';
+                $errors[$field] = get_string('error_too_many_subjects_form', 'report_ai_analysis', $maximum);
+            }
+        }
 
         return $errors;
     }

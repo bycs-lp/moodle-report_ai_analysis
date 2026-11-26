@@ -169,6 +169,18 @@ final class create_form_test extends \advanced_testcase {
                 $this->assertSame($value !== 0, $checkbox->hasAttribute('checked'));
             }
         }
+
+        // An individual analysis rejects more participants than allowed before any request is queued.
+        $students = [];
+        for ($index = 0; $index < 2; $index++) {
+            $students[] = $this->getDataGenerator()->create_and_enrol($this->course, 'student')->id;
+        }
+        set_config('max_individual_subjects', 1, 'report_ai_analysis');
+        $input = ['title' => '', 'prompt' => 'Analyze this discussion.', 'analysis_mode' => 'individual'];
+        $error = get_string('error_too_many_subjects_form', 'report_ai_analysis', 1);
+        $this->assertSame(['participants' => $error], $this->get_form()->validation($input + ['participants' => $students], []));
+        $this->assertSame(['analysis_mode' => $error], $this->get_form()->validation($input + ['all_participants' => 1], []));
+        $this->assertSame([], $this->get_form()->validation($input + ['participants' => [$students[0]]], []));
     }
 
     /**

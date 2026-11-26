@@ -130,7 +130,7 @@ class process_analysis_task extends adhoc_task {
                 global $DB;
 
                 $this->assert_actor_access($report);
-                $this->clear_attempt_data((int) $report->id);
+                $this->clear_attempt_data((int) $report->id, (int) $report->retry_count > 0);
                 $DB->update_record('report_ai_analysis_reports', (object) [
                     'id' => $report->id,
                     'status' => 'running',
@@ -160,9 +160,14 @@ class process_analysis_task extends adhoc_task {
                 $truncated
             );
 
-            $this->store_sources($run, $sources, $truncated);
-            $requests = $individual ? $sources : [0 => implode("\n\n", $sources)];
-            $results = [];
+            if ($individual && count($sources) > scope_builder::get_max_individual_subjects()) {
+                throw new \moodle_exception('error_too_many_subjects', 'report_ai_analysis');
+            }
+
+            // Results of an earlier attempt of this generation were already paid for and are kept.
+            $results = $this->store_sources($run, $sources, $truncated);
+            $requests = $individual ? array_diff_key($sources, $results) : [0 => implode("\n\n", $sources)];
+            $provider->require_quota((int) $run->contextid, count($requests));
             $models = [];
             $tokens = 0;
             foreach ($requests as $userid => $source) {
@@ -193,8 +198,14 @@ class process_analysis_task extends adhoc_task {
                 // Response data is now captured locally. The actor's manager export must never retain pupil data.
                 $this->anonymize_responses($logcontextid, $reportid, $logids);
                 $logids = [];
+                if ($individual) {
+                    $this->store_individual_result($run, (int) $userid, $results[$userid]);
+                }
             }
 
+            if ($individual) {
+                $results = array_replace(array_intersect_key($sources, $results), $results);
+            }
             $this->assert_snapshot_access($run, $scope, $collected);
             $this->transition($run, function (stdClass $report) use ($results, $individual, $models, $tokens, $starttime): void {
                 global $DB;
@@ -666,8 +677,9 @@ class process_analysis_task extends adhoc_task {
      * @param stdClass $run Expected generation
      * @param array $sources Included author strings
      * @param bool $truncated Whether collection or request formatting was shortened
+     * @return array Results of included authors kept from an earlier attempt of this generation, keyed by user ID
      */
-    private function store_sources(stdClass $run, array $sources, bool $truncated): void {
+    private function store_sources(stdClass $run, array $sources, bool $truncated): array {
         $raw = null;
         $copies = array_fill_keys(array_keys($sources), null);
         if (get_config('report_ai_analysis', 'store_raw_data')) {
@@ -693,19 +705,41 @@ class process_analysis_task extends adhoc_task {
                 $remaining -= core_text::strlen($copies[$userid]);
             }
         }
-        $this->transition($run, function (stdClass $report) use ($copies, $raw, $truncated): void {
+        return $this->transition($run, function (stdClass $report) use ($copies, $raw, $truncated): array {
             global $DB;
 
             $this->assert_actor_access($report);
+            $kept = array_intersect_key(array_filter(
+                $DB->get_records_menu('report_ai_analysis_users', ['reportid' => $report->id], '', 'userid, ai_result'),
+                static fn(?string $result): bool => $result !== null
+            ), $copies);
             $DB->delete_records('report_ai_analysis_users', ['reportid' => $report->id]);
+            $records = [];
             foreach ($copies as $userid => $source) {
-                $DB->insert_record('report_ai_analysis_users', (object) [
-                    'reportid' => $report->id, 'userid' => $userid, 'source_data' => $source, 'ai_result' => null,
-                ]);
+                $records[] = (object) [
+                    'reportid' => $report->id, 'userid' => $userid, 'source_data' => $source, 'ai_result' => $kept[$userid] ?? null,
+                ];
             }
+            $DB->insert_records('report_ai_analysis_users', $records);
             $DB->update_record('report_ai_analysis_reports', (object) [
                 'id' => $report->id, 'raw_data' => $raw, 'truncated' => (int) $truncated,
             ]);
+            return $kept;
+        });
+    }
+
+    /**
+     * Persist one finished individual result at once, so a retry of this generation does not request it again.
+     *
+     * @param stdClass $run Expected generation
+     * @param int $userid Author of the analysed contributions
+     * @param string $result Cleaned result HTML
+     */
+    private function store_individual_result(stdClass $run, int $userid, string $result): void {
+        $this->transition($run, function (stdClass $report) use ($userid, $result): void {
+            global $DB;
+
+            $DB->set_field('report_ai_analysis_users', 'ai_result', $result, ['reportid' => $report->id, 'userid' => $userid]);
         });
     }
 
@@ -713,8 +747,9 @@ class process_analysis_task extends adhoc_task {
      * Clear attempt-local copies without removing privacy discovery or mutating a loaded report object.
      *
      * @param int $reportid Report protected by its lock and transaction
+     * @param bool $keepresults Whether finished individual results of this generation are kept for a retry
      */
-    private function clear_attempt_data(int $reportid): void {
+    private function clear_attempt_data(int $reportid, bool $keepresults = false): void {
         global $DB;
 
         $DB->update_record('report_ai_analysis_reports', (object) [
@@ -728,7 +763,9 @@ class process_analysis_task extends adhoc_task {
             'resultformat' => FORMAT_HTML,
         ]);
         $DB->set_field('report_ai_analysis_users', 'source_data', null, ['reportid' => $reportid]);
-        $DB->set_field('report_ai_analysis_users', 'ai_result', null, ['reportid' => $reportid]);
+        if (!$keepresults) {
+            $DB->set_field('report_ai_analysis_users', 'ai_result', null, ['reportid' => $reportid]);
+        }
     }
 
     /**
@@ -828,7 +865,7 @@ class process_analysis_task extends adhoc_task {
         if ($retry) {
             $this->assert_actor_access($report);
         }
-        $this->clear_attempt_data((int) $report->id);
+        $this->clear_attempt_data((int) $report->id, $retry);
         $code = $this->get_error_code($exception);
         $description = error_info::get_description($code);
         $now = di::get(clock::class)->time();

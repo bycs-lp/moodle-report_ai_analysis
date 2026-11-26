@@ -116,6 +116,14 @@ final class ai_request_provider_test extends \advanced_testcase {
         $provider = new ai_request_provider();
         if ($expected === null) {
             $this->assertNull($provider->require_available((int) $context->id));
+            // A run's whole batch must fit into the remaining quota before the first request.
+            $provider->require_quota((int) $context->id, 2);
+            try {
+                $provider->require_quota((int) $context->id, 3);
+                $this->fail('A batch exceeding the remaining quota must not start');
+            } catch (\moodle_exception $exception) {
+                $this->assertSame('error_limitreached', $exception->errorcode);
+            }
             return;
         }
         try {

@@ -77,6 +77,31 @@ class ai_request_provider {
     }
 
     /**
+     * Ensure the actor's remaining quota covers all requests of a run before the first one is sent.
+     *
+     * @param int $contextid Actual course context
+     * @param int $requests Number of requests the run still has to send
+     */
+    public function require_quota(int $contextid, int $requests): void {
+        global $USER;
+
+        if ($requests <= 1) {
+            // A single request is already covered by the availability check.
+            return;
+        }
+        $userinfo = new userinfo($USER->id);
+        $factory = di::get(connector_factory::class);
+        $purpose = $factory->get_purpose_by_purpose_string('singleprompt');
+        $maximum = di::get(config_manager::class)->get_max_requests($purpose, $userinfo->get_role());
+        if ($maximum >= userusage::UNLIMITED_REQUESTS_PER_USER) {
+            return;
+        }
+        if ($maximum - (new userusage($purpose, $USER->id))->get_currentusage() < $requests) {
+            throw new \moodle_exception('error_limitreached', 'local_ai_manager');
+        }
+    }
+
+    /**
      * Perform an AI request using local_ai_manager.
      *
      * @param string $purpose The purpose/type of AI request (e.g., 'singleprompt').

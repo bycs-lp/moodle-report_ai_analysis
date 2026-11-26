@@ -6,7 +6,7 @@ This is the course-report contract for MBS-11031. For lifecycle details see [Arc
 
 In AI Manager, enable the relevant tenant, create an enabled connector instance and assign it to **singleprompt** for the user's AI-Manager role. The user needs AI usage permission, accepted terms and available quota. These are separate from report permissions. The creation form and re-run actions use the real availability API; an unavailable backend is not a reason to disable its checks.
 
-The form shows the shared AI information and quota widgets and explains the transfer of participant data. Results show the shared AI warning. Individual analysis consumes a request for each included author, and automatic retries may consume more requests. AI output needs human review; it is not a verified assessment.
+The form shows the shared AI information and quota widgets and explains the transfer of participant data. Results show the shared AI warning. Individual analysis consumes a request for each included author; the remaining quota must cover all of them before the first request. Automatic retries only repeat authors without a finished result. AI output needs human review; it is not a verified assessment.
 
 ## Create a course report
 
@@ -53,6 +53,7 @@ Open **Site administration → Plugins → Reports → AI Conversation Analysis*
 | --- | --- | --- |
 | System prompt | Educational analyst instructions | Added before the user's prompt and selected source data |
 | Maximum records per analysis | 1000 | Positive integer, 1–10000; one shared budget across sources and authors |
+| Maximum participants for individual analysis | 50 | Positive integer, 1–500; larger individual selections are rejected in the form and by the worker |
 | Store raw data | Yes | Store bounded source copies in the parent and per-author rows |
 | Truncate raw data length | 50000 | Positive integer, 1–500000 characters per source copy; separate from prompt limits |
 | Retry on failure | 2 | 0–3 retries of typed transient failures; delays 60, 120, 240 seconds |

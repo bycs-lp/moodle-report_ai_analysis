@@ -48,6 +48,12 @@ final class request_provider extends ai_request_provider {
     /** @var Closure|null Callback receiving the context ID and one-based availability check number. */
     public ?Closure $onavailable = null;
 
+    /** @var Closure|null Callback receiving the context ID and the number of requests for the quota check. */
+    public ?Closure $onquota = null;
+
+    /** @var int[] Request counts supplied to the quota check. */
+    public array $quotachecks = [];
+
     /** @var Closure|null Callback after log insertion, before the response linkage is returned. */
     public ?Closure $onlogged = null;
 
@@ -66,6 +72,22 @@ final class request_provider extends ai_request_provider {
         $this->availabilitychecks[] = $contextid;
         if ($this->onavailable) {
             ($this->onavailable)($contextid, count($this->availabilitychecks));
+        }
+    }
+
+    /**
+     * Replace only the quota boundary and record the requested number of calls.
+     *
+     * @param int $contextid Actual report context
+     * @param int $requests Number of requests the run still has to send
+     */
+    public function require_quota(int $contextid, int $requests): void {
+        if (!PHPUNIT_TEST) {
+            throw new \coding_exception('This request fixture is for PHPUnit only');
+        }
+        $this->quotachecks[] = $requests;
+        if ($this->onquota) {
+            ($this->onquota)($contextid, $requests);
         }
     }
 

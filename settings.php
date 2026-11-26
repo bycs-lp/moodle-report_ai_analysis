@@ -46,6 +46,15 @@ if ($ADMIN->fulltree) {
         10000
     ));
 
+    // Max participants analysed individually.
+    $settings->add(new admin_setting_positive_int(
+        'report_ai_analysis/max_individual_subjects',
+        get_string('max_individual_subjects', 'report_ai_analysis'),
+        get_string('max_individual_subjects_desc', 'report_ai_analysis'),
+        50,
+        500
+    ));
+
     // Store raw data.
     $settings->add(new admin_setting_configcheckbox(
         'report_ai_analysis/store_raw_data',

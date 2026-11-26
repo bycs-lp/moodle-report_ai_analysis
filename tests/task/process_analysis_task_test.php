@@ -118,7 +118,8 @@ final class process_analysis_task_test extends \advanced_testcase {
             $this->check_retry_limits(...$case);
         }
         $this->check_full_retry_sequence_and_duplicate_old_attempt();
-        $this->check_partial_individual_failure_and_clean_retry();
+        $this->check_partial_individual_failure_keeps_finished_results();
+        $this->check_individual_quota_and_participant_limit_before_transmission();
         $this->check_transient_exception_after_withdrawal_does_not_retry();
         $this->check_known_manager_quota_is_not_retried();
     }
@@ -284,10 +285,12 @@ final class process_analysis_task_test extends \advanced_testcase {
         foreach ([$first, $second] as $request) {
             $this->assert_request_contract($s, $request);
             $this->assertCount(2, $request['subjects']);
-            foreach ($request['subjects'] as $mapping) {
-                $this->assertNull($mapping->ai_result, 'Individual results must commit with the parent, not piecemeal');
-            }
         }
+        // Finished results are persisted at once, so a retry of this generation does not request them again.
+        $this->assertNull($first['subjects'][$s->alpha->id]->ai_result);
+        $this->assertNull($first['subjects'][$s->beta->id]->ai_result);
+        $this->assertSame('<p>Result 1</p>', $second['subjects'][$s->alpha->id]->ai_result);
+        $this->assertNull($second['subjects'][$s->beta->id]->ai_result);
         foreach (['ALPHA_SOURCE', 'ALPHA_ROOT_TITLE', fullname($s->alpha)] as $alpha) {
             $this->assertStringContainsString($alpha, $first['prompt']);
             $this->assertStringNotContainsString($alpha, $second['prompt']);
@@ -1387,9 +1390,9 @@ final class process_analysis_task_test extends \advanced_testcase {
     }
 
     /**
-     * A later individual failure erases all attempt copies/results and all known success logs before retry.
+     * A transient failure keeps finished individual results, so the retry only requests the missing author.
      */
-    private function check_partial_individual_failure_and_clean_retry(): void {
+    private function check_partial_individual_failure_keeps_finished_results(): void {
         $s = $this->scenario('individual');
         set_config('retry_on_failure', 1, 'report_ai_analysis');
         $s->provider->onrequest = static fn(array $request, int $number): prompt_response =>
@@ -1398,8 +1401,11 @@ final class process_analysis_task_test extends \advanced_testcase {
         $s->task->execute();
 
         $this->assert_retry($s, 1, $before, time());
-        $this->assert_copies_cleared($s);
         $this->assertCount(2, $s->provider->requests);
+        $this->assertSame([2], $s->provider->quotachecks);
+        $kept = array_filter($this->subjects($s), static fn(stdClass $subject): bool => $subject->ai_result !== null);
+        $this->assertCount(1, $kept);
+        $this->assertStringContainsString('PARTIAL RESULT', reset($kept)->ai_result);
         $this->assert_logs($s, true);
         $next = $this->queued($s)[0];
         task_manager::delete_adhoc_task($next->get_id());
@@ -1408,17 +1414,39 @@ final class process_analysis_task_test extends \advanced_testcase {
         $next->execute();
 
         $this->assertSame('completed', $this->report($s)->status);
-        $this->assertCount(2, $fresh->requests);
+        $this->assertCount(1, $fresh->requests);
+        $this->assertSame([1], $fresh->quotachecks);
         $this->assertSame(1, (int) $this->report($s)->runversion);
         $this->assertSame(1, (int) $this->report($s)->retry_count);
-        $this->assertStringNotContainsString('PARTIAL RESULT', $this->report($s)->ai_result);
+        $this->assertStringContainsString('PARTIAL RESULT', $this->report($s)->ai_result);
+        $this->assertStringContainsString('Result 1', $this->report($s)->ai_result);
         $this->assertNull($this->report($s)->error_code);
-        foreach ($fresh->requests as $request) {
-            $this->assertNull($request['report']->ai_result);
-            foreach ($request['subjects'] as $subject) {
-                $this->assertNull($subject->ai_result);
-            }
+        foreach ($this->subjects($s) as $subject) {
+            $this->assertNotNull($subject->ai_result);
         }
+    }
+
+    /**
+     * Individual runs check the quota for all requests and the participant limit before sending anything.
+     */
+    private function check_individual_quota_and_participant_limit_before_transmission(): void {
+        $s = $this->scenario('individual');
+        $s->provider->onquota = static function (int $contextid, int $requests): void {
+            throw new \moodle_exception('error_limitreached', 'local_ai_manager');
+        };
+        $s->task->execute();
+
+        $this->assert_failed($s, 'error_rate_limit');
+        $this->assertSame([2], $s->provider->quotachecks);
+        $this->assertSame([], $s->provider->requests);
+
+        $s = $this->scenario('individual');
+        set_config('max_individual_subjects', 1, 'report_ai_analysis');
+        $s->task->execute();
+
+        $this->assert_failed($s, 'error_too_many_subjects');
+        $this->assertSame([], $s->provider->requests);
+        unset_config('max_individual_subjects', 'report_ai_analysis');
     }
 
     /**
@@ -2374,8 +2402,9 @@ final class process_analysis_task_test extends \advanced_testcase {
      * Check the shared null/zero contract for failed or retried output fields.
      *
      * @param stdClass $s Scenario
+     * @param bool $keepresults Whether finished individual results may remain for a retry
      */
-    private function assert_copies_cleared(stdClass $s): void {
+    private function assert_copies_cleared(stdClass $s, bool $keepresults = false): void {
         $report = $this->report($s);
         foreach (['ai_result', 'raw_data', 'ai_model_name', 'token_usage'] as $field) {
             $this->assertNull($report->{$field}, $field);
@@ -2383,7 +2412,9 @@ final class process_analysis_task_test extends \advanced_testcase {
         $this->assertSame(0, (int) $report->execution_time);
         foreach ($this->subjects($s) as $subject) {
             $this->assertNull($subject->source_data);
-            $this->assertNull($subject->ai_result);
+            if (!$keepresults) {
+                $this->assertNull($subject->ai_result);
+            }
         }
     }
 
@@ -2411,7 +2442,8 @@ final class process_analysis_task_test extends \advanced_testcase {
         $this->assertGreaterThanOrEqual($before + $delay, (int) $task->get_next_run_time());
         $this->assertLessThanOrEqual($after + $delay, (int) $task->get_next_run_time());
         $this->assertLessThanOrEqual(3, $count);
-        $this->assert_copies_cleared($s);
+        // Finished individual results of the same generation are kept for the retry.
+        $this->assert_copies_cleared($s, true);
     }
 
     /**
