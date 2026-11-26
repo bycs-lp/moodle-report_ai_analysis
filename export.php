@@ -56,6 +56,11 @@ $PAGE->set_url('/report/ai_analysis/export.php', ['id' => $id, 'format' => $form
 
 $exporter = new report_exporter($report, $context);
 $content = $format === 'json' ? $exporter->get_json() : $exporter->get_html($PAGE->get_renderer('report_ai_analysis'));
+\report_ai_analysis\event\report_exported::create([
+    'context' => $context,
+    'objectid' => $report->id,
+    'other' => ['format' => $format],
+])->trigger();
 $filename = clean_filename($report->title . '_' . date('Y-m-d_H-i-s') . '.' . $format);
 $mimetype = $format === 'json' ? 'application/json' : 'text/html';
 send_file($content, $filename, 0, 0, true, true, $mimetype);

@@ -106,6 +106,7 @@ $PAGE->set_heading($report->title);
 // Render page.
 $output = $PAGE->get_renderer('report_ai_analysis');
 $page = new view_page($report, $context);
+\report_ai_analysis\event\report_viewed::create(['context' => $context, 'objectid' => $report->id])->trigger();
 
 if ($report->status === 'completed' && !empty($report->ai_result)) {
     $PAGE->requires->js_call_amd('report_ai_analysis/ai_widgets', 'initWarning', [

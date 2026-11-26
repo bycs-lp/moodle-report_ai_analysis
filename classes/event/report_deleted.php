@@ -14,93 +14,40 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
-/**
- * Event for report deletion.
- *
- * @package    report_ai_analysis
- * @copyright  2025 ISB Bayern
- * @author     Dr. Peter Mayer
- * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- */
-
 namespace report_ai_analysis\event;
 
 /**
- * Event triggered when a report is deleted.
+ * An AI analysis report was deleted.
  *
  * @package    report_ai_analysis
- * @copyright  2025 ISB Bayern
+ * @copyright  2025, ISB Bayern
  * @author     Dr. Peter Mayer
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-class report_deleted extends \core\event\base {
-    /**
-     * Initialize event data.
-     *
-     * @return void
-     */
-    protected function init() {
-        $this->data['crud'] = 'd';
-        $this->data['edulevel'] = self::LEVEL_OTHER;
-        $this->data['objecttable'] = 'report_ai_analysis_reports';
-    }
+class report_deleted extends report_base {
+    /** @var string Create, read, update or delete. */
+    protected const CRUD = 'd';
 
-    /**
-     * Get event name.
-     *
-     * @return string
-     */
+    #[\Override]
     public static function get_name() {
         return get_string('eventreportdeleted', 'report_ai_analysis');
     }
 
-    /**
-     * Get event description.
-     *
-     * @return string
-     */
+    #[\Override]
     public function get_description() {
-        $title = isset($this->other['title']) ? $this->other['title'] : 'Unknown';
         return "The user with id '{$this->userid}' deleted the AI analysis report with id '{$this->objectid}' " .
-               "and title '{$title}'.";
+            "and title '{$this->other['title']}'.";
     }
 
-    /**
-     * Get URL related to the event.
-     *
-     * @return \moodle_url
-     */
+    #[\Override]
     public function get_url() {
-        $params = [];
-
-        switch ($this->contextlevel) {
-            case CONTEXT_COURSE:
-                $params['id'] = $this->contextinstanceid;
-                break;
-            case CONTEXT_MODULE:
-                $params['cmid'] = $this->contextinstanceid;
-                break;
-            case CONTEXT_COURSECAT:
-                $params['categoryid'] = $this->contextinstanceid;
-                break;
-        }
-
-        return new \moodle_url('/report/ai_analysis/index.php', $params);
+        // The report no longer exists, so link to the course's report list.
+        return new \moodle_url('/report/ai_analysis/index.php', ['courseid' => $this->contextinstanceid]);
     }
 
-    /**
-     * Validate event data.
-     *
-     * @return void
-     * @throws \coding_exception
-     */
+    #[\Override]
     protected function validate_data() {
         parent::validate_data();
-
-        if (!isset($this->objectid)) {
-            throw new \coding_exception('The \'objectid\' must be set.');
-        }
-
         if (!isset($this->other['title'])) {
             throw new \coding_exception('The \'title\' value must be set in other.');
         }

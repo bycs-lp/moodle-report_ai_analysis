@@ -140,6 +140,38 @@ final class report_manager_test extends \advanced_testcase {
     }
 
     /**
+     * Every lifecycle action logs one event about the report, linked to the course context.
+     */
+    public function test_lifecycle_events(): void {
+        global $DB;
+
+        $s = $this->scenario();
+        $sink = $this->redirectEvents();
+        $id = report_manager::save((object) ['title' => 'Audited', 'prompt' => 'Analyse the selected contributions.'], $s->scope);
+        report_manager::save((object) ['title' => 'Audited', 'prompt' => 'Analyse the edited contributions.'], $s->scope, $id);
+        report_manager::cancel($id);
+        report_manager::rerun($id);
+        report_manager::delete($id);
+        $events = array_values(array_filter(
+            $sink->get_events(),
+            static fn($event): bool => $event->component === 'report_ai_analysis'
+        ));
+        $sink->close();
+
+        $names = array_map(static fn($event): string => (new \ReflectionClass($event))->getShortName(), $events);
+        $this->assertSame(['report_created', 'report_updated', 'report_cancelled', 'report_rerun', 'report_deleted'], $names);
+        foreach ($events as $event) {
+            $this->assertSame($id, (int) $event->objectid);
+            $this->assertSame((int) $s->context->id, (int) $event->contextid);
+            $this->assertSame((int) $s->teacher->id, (int) $event->userid);
+            $this->assertInstanceOf(\moodle_url::class, $event->get_url());
+            $this->assertSame(\core\event\base::NOT_MAPPED, $event::get_objectid_mapping()['restore']);
+            $this->assertFalse($event::get_other_mapping());
+        }
+        $this->assertFalse($DB->record_exists('report_ai_analysis_reports', ['id' => $id]));
+    }
+
+    /**
      * Both interactive queueing paths use the same availability boundary.
      *
      * @return array Queueing operations

@@ -24,7 +24,11 @@ use core\lock\lock;
 use core\lock\lock_config;
 use core\task\manager as task_manager;
 use core_text;
+use report_ai_analysis\event\report_cancelled;
+use report_ai_analysis\event\report_created;
 use report_ai_analysis\event\report_deleted;
+use report_ai_analysis\event\report_rerun;
+use report_ai_analysis\event\report_updated;
 use report_ai_analysis\scope_builder;
 use report_ai_analysis\task\process_analysis_task;
 use stdClass;
@@ -106,6 +110,8 @@ class report_manager {
                 $report->id = $DB->insert_record('report_ai_analysis_reports', $report);
             }
             self::queue_run($report, $scope, 'create', (int) $USER->id);
+            $event = $reportid ? report_updated::class : report_created::class;
+            $event::create(['context' => $context, 'objectid' => $report->id])->trigger();
             $transaction->allow_commit();
             return (int) $report->id;
         } catch (\Throwable $exception) {
@@ -140,6 +146,7 @@ class report_manager {
             }
             $scope->validate_sources();
             self::queue_run($report, $scope, 'rerun', (int) $USER->id);
+            report_rerun::create(['context' => context::instance_by_id($report->contextid), 'objectid' => $reportid])->trigger();
             $transaction->allow_commit();
         } catch (\Throwable $exception) {
             if (isset($transaction)) {
@@ -174,6 +181,10 @@ class report_manager {
                 self::remove_queued_tasks($reportid);
                 // Existing responses are no longer needed; a still-running request wipes its late ID itself.
                 log_store::anonymize_report((int) $report->contextid, $reportid);
+                report_cancelled::create([
+                    'context' => context::instance_by_id($report->contextid),
+                    'objectid' => $reportid,
+                ])->trigger();
             }
             $transaction->allow_commit();
         } catch (\Throwable $exception) {
