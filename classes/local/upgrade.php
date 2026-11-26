@@ -52,6 +52,9 @@ final class upgrade {
     /** @var int Maximum reports or queued tasks visited in one resumable batch. */
     private const BATCH_SIZE = 100;
 
+    /** @var array Candidate user IDs per course context, shared by all legacy reports of a course in one batch. */
+    private static array $coursecandidates = [];
+
     /**
      * Migrate one batch after the XMLDB fields and subject table have been installed.
      *
@@ -76,6 +79,7 @@ final class upgrade {
         );
         $lastid = 0;
         $contexts = [];
+        self::$coursecandidates = [];
         try {
             foreach ($reports as $report) {
                 self::migrate_report($report, !isset($contexts[(int) $report->contextid]));
@@ -266,15 +270,14 @@ final class upgrade {
         foreach (array_chunk($userids, self::BATCH_SIZE) as $chunk) {
             [$insql, $params] = $DB->get_in_or_equal($chunk, SQL_PARAMS_NAMED, 'subject');
             $params['reportid'] = $reportid;
-            self::insert_users(
-                $reportid,
+            self::insert_user_ids($reportid, $DB->get_fieldset_sql(
                 "SELECT u.id
                    FROM {user} u
                   WHERE u.id {$insql}
                     AND NOT EXISTS (SELECT 1 FROM {report_ai_analysis_users} mapped
                                      WHERE mapped.reportid = :reportid AND mapped.userid = u.id)",
                 $params
-            );
+            ));
         }
     }
 
@@ -293,13 +296,28 @@ final class upgrade {
     private static function add_course_users(int $reportid, stdClass $context): void {
         global $DB;
 
+        self::$coursecandidates[$context->id] ??= self::get_course_candidates($context);
+        $mapped = $DB->get_fieldset_select('report_ai_analysis_users', 'userid', 'reportid = :reportid', ['reportid' => $reportid]);
+        self::insert_user_ids($reportid, array_diff(self::$coursecandidates[$context->id], $mapped));
+    }
+
+    /**
+     * Read the existing course-linked candidate users once per course context.
+     *
+     * Every log condition is a separate UNION branch, so the context index serves all but the
+     * course context branch, which keeps chat logs of since deleted blocks discoverable.
+     *
+     * @param stdClass $context Verified existing course context
+     * @return int[] Existing candidate user IDs
+     */
+    private static function get_course_candidates(stdClass $context): array {
+        global $DB;
+
         $rolecontexts = 'rc.id = :rolecontext';
-        $logcontexts = 'l.coursecontextid = :logcoursecontext OR l.contextid = :logcontext';
         $params = [
             'enrolcourse' => $context->instanceid,
             'rolecontext' => $context->id,
             'groupcourse' => $context->instanceid,
-            'reportid' => $reportid,
         ];
         if (!empty($context->path)) {
             $rolecontexts .= ' OR rc.path LIKE :rolepath';
@@ -323,54 +341,56 @@ final class upgrade {
             $params['startercourse'] = $context->instanceid;
         }
         if ($dbman->table_exists(new xmldb_table('local_ai_manager_request_log'))) {
-            if (!empty($context->path)) {
-                $logcontexts .= ' OR lc.path LIKE :logpath';
-                $params['logpath'] = $DB->sql_like_escape($context->path) . '/%';
-            }
-            $queries[] = "SELECT l.userid FROM {local_ai_manager_request_log} l
-                       LEFT JOIN {context} lc ON lc.id = l.contextid
-                           WHERE l.component = :logcomponent AND l.purpose = :logpurpose AND ({$logcontexts})";
+            $chatlog = "l.component = :logcomponent%1\$s AND l.purpose = :logpurpose%1\$s";
+            $queries[] = 'SELECT l.userid FROM {local_ai_manager_request_log} l
+                           WHERE ' . sprintf($chatlog, 'course') . ' AND l.coursecontextid = :logcoursecontext';
+            $queries[] = 'SELECT l.userid FROM {local_ai_manager_request_log} l
+                           WHERE ' . sprintf($chatlog, 'context') . ' AND l.contextid = :logcontext';
             $params['logcoursecontext'] = $context->id;
             $params['logcontext'] = $context->id;
-            $params['logcomponent'] = 'block_ai_chat';
-            $params['logpurpose'] = 'chat';
+            $suffixes = ['course', 'context'];
+            if (!empty($context->path)) {
+                $queries[] = 'SELECT l.userid FROM {context} lc
+                                JOIN {local_ai_manager_request_log} l ON l.contextid = lc.id
+                               WHERE lc.path LIKE :logpath AND ' . sprintf($chatlog, 'path');
+                $params['logpath'] = $DB->sql_like_escape($context->path) . '/%';
+                $suffixes[] = 'path';
+            }
+            foreach ($suffixes as $suffix) {
+                $params['logcomponent' . $suffix] = 'block_ai_chat';
+                $params['logpurpose' . $suffix] = 'chat';
+            }
         }
 
         $candidates = implode(' UNION ', $queries);
-        self::insert_users(
-            $reportid,
+        return $DB->get_fieldset_sql(
             "SELECT u.id
                FROM {user} u
                JOIN ({$candidates}) candidates ON candidates.userid = u.id
-              WHERE u.id > 0
-                AND NOT EXISTS (SELECT 1 FROM {report_ai_analysis_users} mapped
-                                 WHERE mapped.reportid = :reportid AND mapped.userid = u.id)",
+              WHERE u.id > 0",
             $params
         );
     }
 
     /**
-     * Stream distinct existing users into the map without copying inseparable report content.
+     * Insert distinct existing users into the map in batches, without copying inseparable report content.
      *
      * @param int $reportid Report ID
-     * @param string $sql Query selecting distinct user IDs without an existing association
-     * @param array $params Bound query parameters
+     * @param array $userids User IDs without an existing association
      */
-    private static function insert_users(int $reportid, string $sql, array $params): void {
+    private static function insert_user_ids(int $reportid, array $userids): void {
         global $DB;
 
-        $users = $DB->get_recordset_sql($sql, $params);
-        try {
-            foreach ($users as $user) {
-                $DB->insert_record('report_ai_analysis_users', (object) [
+        foreach (array_chunk(array_unique($userids), self::BATCH_SIZE) as $chunk) {
+            $DB->insert_records('report_ai_analysis_users', array_map(
+                static fn($userid): stdClass => (object) [
                     'reportid' => $reportid,
-                    'userid' => $user->id,
+                    'userid' => (int) $userid,
                     'source_data' => null,
                     'ai_result' => null,
-                ]);
-            }
-        } finally {
-            $users->close();
+                ],
+                $chunk
+            ));
         }
     }
 
