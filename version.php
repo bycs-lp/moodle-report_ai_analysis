@@ -30,8 +30,8 @@ $plugin->version = 2026090600;
 $plugin->requires = 2025041400; // Moodle 5.0.
 $plugin->supported = [500, 502];
 $plugin->maturity = MATURITY_ALPHA;
-$plugin->release = 'v1.0.0';
+$plugin->release = 'v0.9.0-alpha';
 $plugin->dependencies = [
-    // Verified public request, log, availability and data_wiper contract; earlier releases are not verified.
-    'local_ai_manager' => 2026102300,
+    // Verified public request, log, availability and data_wiper contract and tenant_factory; earlier releases are not verified.
+    'local_ai_manager' => 2026102305,
 ];

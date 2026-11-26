@@ -64,7 +64,7 @@ jobs:
 
       - name: Install moodle-plugin-ci
         run: |
-          moodle-plugin-ci add-plugin mebis-lp/moodle-local_ai_manager
+          moodle-plugin-ci add-plugin bycs-lp/moodle-local_ai_manager
           moodle-plugin-ci add-plugin bycs-lp/moodle-block_ai_chat
           moodle-plugin-ci install --plugin ./plugin --db-host=127.0.0.1
         env:
