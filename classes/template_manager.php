@@ -94,10 +94,9 @@ class template_manager {
      * Delete a template.
      *
      * @param int $templateid Template ID.
-     * @return bool Success status.
-     * @throws \dml_exception On database error.
+     * @throws \dml_exception On database error, after the transaction was rolled back.
      */
-    public function delete_template(int $templateid): bool {
+    public function delete_template(int $templateid): void {
         $transaction = $this->db->start_delegated_transaction();
 
         try {
@@ -121,10 +120,9 @@ class template_manager {
             );
 
             $transaction->allow_commit();
-            return true;
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            // Rolling back rethrows the exception.
             $transaction->rollback($e);
-            return false;
         }
     }
 
@@ -133,8 +131,8 @@ class template_manager {
      *
      * @param int $templateid Template ID.
      * @param string $direction 'up' or 'down'.
-     * @return bool Success status.
-     * @throws \dml_exception On database error.
+     * @return bool Whether the template was moved; false if it already is at that end.
+     * @throws \dml_exception On database error, after the transaction was rolled back.
      */
     public function move_template(int $templateid, string $direction): bool {
         $template = $this->db->get_record(
@@ -180,11 +178,11 @@ class template_manager {
             );
 
             $transaction->allow_commit();
-            return true;
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            // Rolling back rethrows the exception.
             $transaction->rollback($e);
-            return false;
         }
+        return true;
     }
 
     /**

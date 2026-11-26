@@ -55,21 +55,18 @@ if (!empty($action) && confirm_sesskey()) {
     switch ($action) {
         case 'delete':
             if ($templateid && $confirm) {
-                if ($templatemanager->delete_template($templateid)) {
-                    redirect(
-                        $returnurl,
-                        get_string('template_deleted', 'report_ai_analysis'),
-                        null,
-                        \core\output\notification::NOTIFY_SUCCESS
-                    );
-                } else {
-                    redirect(
-                        $returnurl,
-                        get_string('error_deleting_template', 'report_ai_analysis'),
-                        null,
-                        \core\output\notification::NOTIFY_ERROR
-                    );
+                try {
+                    $templatemanager->delete_template($templateid);
+                    $deleted = true;
+                } catch (dml_exception $exception) {
+                    $deleted = false;
                 }
+                redirect(
+                    $returnurl,
+                    get_string($deleted ? 'template_deleted' : 'error_deleting_template', 'report_ai_analysis'),
+                    null,
+                    $deleted ? \core\output\notification::NOTIFY_SUCCESS : \core\output\notification::NOTIFY_ERROR
+                );
             } else if ($templateid) {
                 // Show confirmation page.
                 $template = $templatemanager->get_template($templateid);

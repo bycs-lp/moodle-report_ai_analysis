@@ -50,6 +50,9 @@ final class template_manager_test extends \advanced_testcase {
     public function test_template_lifecycle(): void {
         global $DB;
 
+        // The failed deletion below rolls back its own transaction, which needs a real database reset.
+        $this->preventResetByRollback();
+
         // Saving creates a template with sortorder 0, retrievable by ID.
         $data = (object)['title' => 'First', 'prompt' => 'P1', 'enabled' => 1];
         $id0 = $this->manager->save_template($data);
@@ -77,9 +80,17 @@ final class template_manager_test extends \advanced_testcase {
         $this->assertEquals($created->timecreated, $updated->timecreated);
 
         // Deleting reorders the remaining templates.
-        $this->assertTrue($this->manager->delete_template($disabledid));
+        $this->manager->delete_template($disabledid);
         $this->assertFalse($DB->record_exists('report_ai_analysis_templates', ['id' => $disabledid]));
         $this->assertEquals(1, $DB->get_field('report_ai_analysis_templates', 'sortorder', ['id' => $id2]));
+
+        // A failed deletion rolls back and reaches the caller instead of reporting a silent failure.
+        try {
+            $this->manager->delete_template($disabledid);
+            $this->fail('Deleting a missing template must throw');
+        } catch (\dml_missing_record_exception $exception) {
+            $this->assertEquals(1, $DB->get_field('report_ai_analysis_templates', 'sortorder', ['id' => $id2]));
+        }
 
         // Moving respects the sort-order boundaries.
         $this->assertTrue($this->manager->move_template($id2, 'up'));
