@@ -259,9 +259,11 @@ class report_manager {
         $DB->update_record('report_ai_analysis_reports', $report);
         $DB->delete_records('report_ai_analysis_users', ['reportid' => $report->id]);
         // Keep selected subjects discoverable while queued; refine to actual authors before the first AI request.
-        foreach ($scope->get_participants_in_scope() as $subjectid) {
-            $DB->insert_record('report_ai_analysis_users', (object) ['reportid' => $report->id, 'userid' => $subjectid]);
-        }
+        $subjects = array_map(
+            fn($subjectid): stdClass => (object) ['reportid' => $report->id, 'userid' => (int) $subjectid],
+            $scope->get_participants_in_scope()
+        );
+        $DB->insert_records('report_ai_analysis_users', $subjects);
         self::remove_queued_tasks((int) $report->id);
         $task = new process_analysis_task();
         $task->set_userid($userid);
