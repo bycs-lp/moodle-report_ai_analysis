@@ -1067,6 +1067,9 @@ final class process_analysis_task_test extends \advanced_testcase {
     /**
      * A changed actual forum snapshot invalidates earlier individual responses, even for automatic sources.
      *
+     * A change limited to an already analysed author no longer stops the next author's request, which is
+     * validated on its own payload; the final check over the whole payload still fails the report.
+     *
      * @param string $change Source mutation during the second response
      * @param bool $automatic Whether sources were automatically discovered
      */
@@ -1123,7 +1126,10 @@ final class process_analysis_task_test extends \advanced_testcase {
         $s->task->execute();
 
         $this->assert_failed($s, 'error_source_forbidden');
-        $this->assertCount(2, $s->provider->requests, 'Withdrawal of an already analysed author must stop the third request');
+        // Each request revalidates only its own author; the final check still discards every result.
+        $affectsnextauthor = in_array($change, ['forum permission', 'hidden module', 'moved discussion'], true);
+        $this->assertCount($affectsnextauthor ? 2 : 3, $s->provider->requests);
+        $this->assertNull($this->report($s)->ai_result);
         $this->assert_logs($s, true);
         $this->assert_locks_released($s);
     }

@@ -74,6 +74,9 @@ class process_analysis_task extends adhoc_task {
     /** @var bool Whether this execution has already verified the process-cached role definitions. */
     private bool $roledefinitionsverified = false;
 
+    /** @var array Participants in scope per source context ID, reused between the per-author snapshot checks. */
+    private array $participants = [];
+
     /**
      * Get task name.
      *
@@ -172,7 +175,13 @@ class process_analysis_task extends adhoc_task {
             $tokens = 0;
             foreach ($requests as $userid => $source) {
                 $provider->require_available((int) $run->contextid);
-                $this->assert_snapshot_access($run, $scope, $collected);
+                // Each request only contains its own author's data; the final check covers the whole payload.
+                $this->assert_snapshot_access(
+                    $run,
+                    $scope,
+                    $individual ? $collector->filter_by_user($collected, (int) $userid) : $collected,
+                    !$individual
+                );
                 $beforeids = log_store::get_report_log_ids($logcontextid, $reportid);
                 try {
                     $response = $provider->perform_request(
@@ -406,9 +415,13 @@ class process_analysis_task extends adhoc_task {
      *
      * @param stdClass $run Expected report generation
      * @param scope_builder $scope Original scope
-     * @param array $collected Original authorised payload
+     * @param array $collected Original authorised payload, or the part of it about to be sent
+     * @param bool $fresh Whether participants are reloaded instead of reused from an earlier check of this run
      */
-    private function assert_snapshot_access(stdClass $run, scope_builder $scope, array $collected): void {
+    private function assert_snapshot_access(stdClass $run, scope_builder $scope, array $collected, bool $fresh = true): void {
+        if ($fresh) {
+            $this->participants = [];
+        }
         $this->assert_actor_access($this->get_current_report($run));
         $scope->validate_sources();
         foreach ($collected as $type => $rows) {
@@ -442,7 +455,6 @@ class process_analysis_task extends adhoc_task {
         $forums = $adapter->get_forum_vault()->get_from_ids(array_unique(array_column($rows, 'forumid')));
         $discussions = $adapter->get_vault_factory()->get_discussion_vault()->get_from_ids(array_column($rows, 'discussionid'));
         $cmids = $scope->get_activities_in_scope();
-        $participants = [];
         foreach ($rows as $row) {
             $forum = $forums[$row['forumid']] ?? null;
             $discussion = $discussions[$row['discussionid']] ?? null;
@@ -457,7 +469,7 @@ class process_analysis_task extends adhoc_task {
             if (!$manager->can_view_discussions($USER) || !$manager->can_view_discussion($USER, $discussion)) {
                 throw new \moodle_exception('error_source_forbidden', 'report_ai_analysis');
             }
-            $participants[$forum->get_id()] ??= $scope->get_participants_in_scope($forum->get_context());
+            $participants = $this->get_participants($scope, $forum->get_context());
             $posts = [];
             $pending = $row['posts'];
             while ($pending) {
@@ -471,7 +483,7 @@ class process_analysis_task extends adhoc_task {
                     $post = $entities[$id] ?? null;
                     if (
                         !$post || $post->is_deleted() || $post->get_discussion_id() !== $discussion->get_id() ||
-                            !in_array($post->get_author_id(), $participants[$forum->get_id()]) ||
+                            !in_array($post->get_author_id(), $participants) ||
                             !$manager->can_view_post($USER, $discussion, $post) ||
                             $post->get_author_id() !== (int) $original['authorid'] ||
                             $post->get_subject() !== $original['subject'] ||
@@ -485,6 +497,17 @@ class process_analysis_task extends adhoc_task {
                 }
             }
         }
+    }
+
+    /**
+     * Get the participants in scope for a source context, reusing them between checks of the same snapshot.
+     *
+     * @param scope_builder $scope Original scope
+     * @param context $context Source context
+     * @return array Participant user IDs
+     */
+    private function get_participants(scope_builder $scope, context $context): array {
+        return $this->participants[$context->id] ??= $scope->get_participants_in_scope($context);
     }
 
     /**
@@ -502,7 +525,6 @@ class process_analysis_task extends adhoc_task {
 
         $adapter = di::get(ai_log_provider::class);
         $contexts = $scope->get_block_contexts_in_scope();
-        $participants = [];
         $authorentries = [];
         $windowfull = [];
         $remaining = base_provider::HARD_RECORD_LIMIT;
@@ -514,9 +536,8 @@ class process_analysis_task extends adhoc_task {
                 throw new \moodle_exception('error_source_forbidden', 'report_ai_analysis');
             }
             $context = context::instance_by_id($contextid);
-            $participants[$contextid] ??= $scope->get_participants_in_scope($context);
             if (
-                !in_array($userid, $participants[$contextid]) || ($userid !== (int) $USER->id &&
+                !in_array($userid, $this->get_participants($scope, $context)) || ($userid !== (int) $USER->id &&
                     (!has_capability('local/ai_manager:viewprompts', $context) ||
                     ($row['canviewdates'] && !has_capability('local/ai_manager:viewpromptsdates', $context))))
             ) {
