@@ -41,7 +41,7 @@ global $DB, $OUTPUT;
 $report = $DB->get_record('report_ai_analysis_reports', ['id' => $id], '*', MUST_EXIST);
 
 // Get context (always course context).
-$context = context::instance_by_id($report->contextid);
+$context = \core\context::instance_by_id($report->contextid);
 if ($context->contextlevel !== CONTEXT_COURSE) {
     throw new moodle_exception('error_contextmismatch', 'report_ai_analysis');
 }

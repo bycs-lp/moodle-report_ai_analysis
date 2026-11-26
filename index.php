@@ -38,7 +38,7 @@ if (!$courseid) {
 }
 
 // Set up page context.
-$context = context_course::instance($courseid, MUST_EXIST);
+$context = \core\context\course::instance($courseid, MUST_EXIST);
 require_login($courseid, false);
 $PAGE->set_context($context);
 
@@ -62,7 +62,7 @@ if ($action && $reportid) {
     $report = $DB->get_record('report_ai_analysis_reports', ['id' => $reportid], '*', MUST_EXIST);
 
     // Get report context.
-    $reportcontext = context::instance_by_id($report->contextid);
+    $reportcontext = \core\context::instance_by_id($report->contextid);
 
     if ($reportcontext->contextlevel !== CONTEXT_COURSE || (int) $reportcontext->instanceid !== $courseid) {
         throw new moodle_exception('error_contextmismatch', 'report_ai_analysis');

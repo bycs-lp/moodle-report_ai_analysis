@@ -26,8 +26,8 @@
 namespace report_ai_analysis;
 
 use cache;
-use context;
-use context_course;
+use core\context;
+use core\context\course as course_context;
 use moodle_database;
 
 /**
@@ -409,7 +409,7 @@ class scope_builder {
      */
     public function get_block_contexts_in_scope(): array {
         // Only course-owned blocks are supported; system, dashboard and other-course logs are not course sources.
-        $coursecontext = context_course::instance($this->courseid);
+        $coursecontext = course_context::instance($this->courseid);
         $sql = "SELECT ctx.id
                   FROM {context} ctx
                   JOIN {block_instances} bi ON bi.id = ctx.instanceid
@@ -486,7 +486,7 @@ class scope_builder {
     public function get_participants_in_scope(?context $sourcecontext = null): array {
         global $USER;
 
-        $context = context_course::instance($this->courseid);
+        $context = course_context::instance($this->courseid);
         if ($sourcecontext && $sourcecontext->get_course_context()->id !== $context->id) {
             throw new \coding_exception('Source context must belong to the scope course');
         }
@@ -554,7 +554,7 @@ class scope_builder {
         if (!$groupids) {
             return [];
         }
-        return array_keys(get_enrolled_users(context_course::instance($this->courseid), '', $groupids, 'u.id', 'u.id', 0, 0, true));
+        return array_keys(get_enrolled_users(course_context::instance($this->courseid), '', $groupids, 'u.id', 'u.id', 0, 0, true));
     }
 
     /**

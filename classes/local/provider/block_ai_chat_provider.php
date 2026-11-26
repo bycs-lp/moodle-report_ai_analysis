@@ -16,7 +16,7 @@
 
 namespace report_ai_analysis\local\provider;
 
-use context;
+use core\context;
 use core\di;
 use core_text;
 use report_ai_analysis\local\ai_log_provider;
@@ -381,7 +381,7 @@ class block_ai_chat_provider extends base_provider {
         return $DB->record_exists('block_instances', [
             'id' => $context->instanceid,
             'blockname' => 'ai_chat',
-            'parentcontextid' => \context_course::instance($this->scopebuilder->get_course_in_scope())->id,
+            'parentcontextid' => \core\context\course::instance($this->scopebuilder->get_course_in_scope())->id,
         ]);
     }
 }

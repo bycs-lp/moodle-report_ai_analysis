@@ -57,7 +57,7 @@ class create_form extends \moodleform {
     protected function definition(): void {
         $mform = $this->_form;
         $courseid = (int) $this->_customdata['id'];
-        $context = \context_course::instance($courseid);
+        $context = \core\context\course::instance($courseid);
         $this->availability = $this->_customdata['availability']
             ?? di::get(ai_availability::class)->get_availability($context);
 
@@ -152,7 +152,7 @@ class create_form extends \moodleform {
 
         // The scope resolves supported, authorized AI chat block contexts.
         foreach ($scope->get_block_contexts_in_scope() as $contextid) {
-            $blockcontext = \context::instance_by_id($contextid);
+            $blockcontext = \core\context::instance_by_id($contextid);
             if (has_capability('moodle/block:view', $blockcontext)) {
                 $this->sources['block_' . $contextid] = get_string('pluginname', 'block_ai_chat');
             }
@@ -172,7 +172,7 @@ class create_form extends \moodleform {
      * @param int $courseid The course ID
      */
     private function add_participant_filter(\MoodleQuickForm $mform, int $courseid): void {
-        $context = \context_course::instance($courseid);
+        $context = \core\context\course::instance($courseid);
 
         // Role filter.
         $roles = role_fix_names(get_all_roles($context));

@@ -25,6 +25,8 @@
 
 namespace report_ai_analysis\local;
 
+use core\clock;
+use core\di;
 use core\lock\lock_config;
 use core\task\manager;
 use stdClass;
@@ -198,7 +200,7 @@ final class upgrade {
             }
             if (in_array($report->status, ['pending', 'running'], true)) {
                 $update->status = 'cancelled';
-                $update->timemodified = time();
+                $update->timemodified = di::get(clock::class)->time();
             }
             // Keep resultformat's XMLDB Markdown fallback; never guess from HTML-looking content.
             log_store::anonymize_report((int) $report->contextid, (int) $report->id);

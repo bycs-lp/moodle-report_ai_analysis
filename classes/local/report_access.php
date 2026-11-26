@@ -16,7 +16,7 @@
 
 namespace report_ai_analysis\local;
 
-use context;
+use core\context;
 use core_user;
 use stdClass;
 

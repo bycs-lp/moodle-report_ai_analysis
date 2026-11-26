@@ -60,7 +60,7 @@ class index_page implements renderable, templatable {
         global $DB;
 
         $data = new \stdClass();
-        $context = \context_course::instance($this->courseid);
+        $context = \core\context\course::instance($this->courseid);
 
         // Course information.
         $course = $DB->get_record('course', ['id' => $this->courseid], 'fullname', MUST_EXIST);

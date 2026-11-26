@@ -25,6 +25,8 @@
 
 namespace report_ai_analysis;
 
+use core\clock;
+use core\di;
 use moodle_database;
 
 /**
@@ -193,7 +195,7 @@ class template_manager {
      * @throws \dml_exception On database error.
      */
     public function save_template(\stdClass $data): int {
-        $data->timemodified = time();
+        $data->timemodified = di::get(clock::class)->time();
 
         if (!empty($data->id)) {
             // Update existing template.
@@ -201,7 +203,7 @@ class template_manager {
             return $data->id;
         } else {
             // Create new template.
-            $data->timecreated = time();
+            $data->timecreated = $data->timemodified;
 
             // Set sortorder to last position.
             $maxorder = $this->db->get_field_sql(

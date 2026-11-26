@@ -16,6 +16,8 @@
 
 namespace report_ai_analysis\local;
 
+use core\clock;
+use core\di;
 use report_ai_analysis\error_info;
 use report_ai_analysis\scope_builder;
 
@@ -259,7 +261,7 @@ final class report_exporter {
             'title' => $export['title'],
             'status' => $export['status'],
             'statustext' => get_string('status_' . $export['status'], 'report_ai_analysis'),
-            'statusbadgeclass' => 'badge badge-' . ($classes[$export['status']] ?? 'secondary'),
+            'statusbadgeclass' => 'badge text-bg-' . ($classes[$export['status']] ?? 'secondary'),
             'contextname' => $export['context'],
             'creator' => $export['created_by']['name'],
             'timecreated' => userdate($export['timecreated'], $dateformat),
@@ -311,7 +313,7 @@ final class report_exporter {
         $data = $this->get_template_data();
         $data->language = current_language();
         $data->sitename = $SITE->fullname;
-        $data->exportedat = userdate(time(), get_string('strftimedatetimeshort', 'langconfig'));
+        $data->exportedat = userdate(di::get(clock::class)->time(), get_string('strftimedatetimeshort', 'langconfig'));
         return $output->render_from_template('report_ai_analysis/export', $data);
     }
 }

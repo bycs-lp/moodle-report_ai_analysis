@@ -43,7 +43,7 @@ global $DB;
 $report = $DB->get_record('report_ai_analysis_reports', ['id' => $id], '*', MUST_EXIST);
 
 // Get context (always course context).
-$context = context::instance_by_id($report->contextid);
+$context = \core\context::instance_by_id($report->contextid);
 if ($context->contextlevel !== CONTEXT_COURSE) {
     throw new moodle_exception('error_contextmismatch', 'report_ai_analysis');
 }
@@ -61,6 +61,6 @@ $content = $format === 'json' ? $exporter->get_json() : $exporter->get_html($PAG
     'objectid' => $report->id,
     'other' => ['format' => $format],
 ])->trigger();
-$filename = clean_filename($report->title . '_' . date('Y-m-d_H-i-s') . '.' . $format);
+$filename = clean_filename($report->title . '_' . userdate(\core\di::get(\core\clock::class)->time(), '%Y-%m-%d_%H-%M-%S') . '.' . $format);
 $mimetype = $format === 'json' ? 'application/json' : 'text/html';
 send_file($content, $filename, 0, 0, true, true, $mimetype);

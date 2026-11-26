@@ -60,7 +60,7 @@
         "title": "Course Activity Analysis",
         "status": "completed",
         "statustext": "Completed",
-        "statusbadgeclass": "badge badge-success",
+        "statusbadgeclass": "badge text-bg-success",
         "contextname": "Introduction to AI (Course)",
         "timecreated": "2025-01-15 10:30",
         "creator": "John Doe",
@@ -264,12 +264,12 @@
         </div>
 
         {{#canexport}}
-        <div class="btn-group ml-2" role="group">
+        <div class="btn-group ms-2" role="group">
             <a href="{{exportjsonurl}}" class="btn btn-secondary">
-                <i class="icon fa fa-download" aria-hidden="true"></i> {{#str}}exportjson, report_ai_analysis{{/str}}
+                {{#pix}} t/download, core {{/pix}} {{#str}}exportjson, report_ai_analysis{{/str}}
             </a>
             <a href="{{exporthtmlurl}}" class="btn btn-secondary">
-                <i class="icon fa fa-file-code-o" aria-hidden="true"></i> {{#str}}exporthtml, report_ai_analysis{{/str}}
+                {{#pix}} f/text, core {{/pix}} {{#str}}exporthtml, report_ai_analysis{{/str}}
             </a>
         </div>
         {{/canexport}}

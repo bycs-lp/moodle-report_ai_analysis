@@ -43,7 +43,7 @@ if ($reportid) {
     // Edit mode.
     $isedit = true;
     $report = $DB->get_record('report_ai_analysis_reports', ['id' => $reportid], '*', MUST_EXIST);
-    $context = context::instance_by_id($report->contextid, MUST_EXIST);
+    $context = \core\context::instance_by_id($report->contextid, MUST_EXIST);
     if ($context->contextlevel !== CONTEXT_COURSE) {
         throw new moodle_exception('error_contextmismatch', 'report_ai_analysis');
     }
@@ -51,7 +51,7 @@ if ($reportid) {
 } else {
     // Create mode - course ID is required.
     $courseid = required_param('courseid', PARAM_INT);
-    $context = context_course::instance($courseid, MUST_EXIST);
+    $context = \core\context\course::instance($courseid, MUST_EXIST);
 }
 
 require_login($courseid, false);

@@ -102,9 +102,9 @@ class templates_table extends table_sql {
      */
     public function col_enabled($row) {
         if ($row->enabled) {
-            return html_writer::tag('span', get_string('yes'), ['class' => 'badge badge-success']);
+            return html_writer::tag('span', get_string('yes'), ['class' => 'badge text-bg-success']);
         } else {
-            return html_writer::tag('span', get_string('no'), ['class' => 'badge badge-secondary']);
+            return html_writer::tag('span', get_string('no'), ['class' => 'badge text-bg-secondary']);
         }
     }
 

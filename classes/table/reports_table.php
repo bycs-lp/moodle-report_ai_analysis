@@ -220,19 +220,19 @@ class reports_table extends table_sql {
         $badgeclass = 'badge ';
         switch ($row->status) {
             case 'completed':
-                $badgeclass .= 'badge-success';
+                $badgeclass .= 'text-bg-success';
                 break;
             case 'running':
-                $badgeclass .= 'badge-info';
+                $badgeclass .= 'text-bg-info';
                 break;
             case 'failed':
-                $badgeclass .= 'badge-danger';
+                $badgeclass .= 'text-bg-danger';
                 break;
             case 'cancelled':
-                $badgeclass .= 'badge-warning';
+                $badgeclass .= 'text-bg-warning';
                 break;
             default:
-                $badgeclass .= 'badge-secondary';
+                $badgeclass .= 'text-bg-secondary';
         }
 
         $status = html_writer::span($statustext, $badgeclass);
@@ -294,7 +294,7 @@ class reports_table extends table_sql {
         $aistate = $this->availability['state'] ?? 'hidden';
 
         // Re-run action (if completed, failed, or cancelled and user has permission).
-        $reportcontext = \context::instance_by_id($row->contextid);
+        $reportcontext = \core\context::instance_by_id($row->contextid);
         if ($canrerun && $aistate !== 'hidden') {
             $rerunurl = new moodle_url('/report/ai_analysis/rerun.php', [
                 'id' => $row->id,

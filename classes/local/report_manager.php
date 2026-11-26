@@ -16,8 +16,8 @@
 
 namespace report_ai_analysis\local;
 
-use context;
-use context_course;
+use core\context;
+use core\context\course as course_context;
 use core\clock;
 use core\di;
 use core\lock\lock;
@@ -91,7 +91,7 @@ class report_manager {
     public static function save(stdClass $data, scope_builder $scope, ?int $reportid = null): int {
         global $DB, $USER;
 
-        $context = context_course::instance($scope->get_course_in_scope());
+        $context = course_context::instance($scope->get_course_in_scope());
         report_access::require_course_access($context);
         require_capability('report/ai_analysis:create', $context);
         $title = clean_param((string) ($data->title ?? ''), PARAM_TEXT);
@@ -163,7 +163,7 @@ class report_manager {
                 throw new \moodle_exception('cannotrerunreport', 'report_ai_analysis');
             }
             $scope = scope_builder::from_json($report->scope_details);
-            if ((int) context_course::instance($scope->get_course_in_scope())->id !== (int) $report->contextid) {
+            if ((int) course_context::instance($scope->get_course_in_scope())->id !== (int) $report->contextid) {
                 throw new \moodle_exception('error_contextmismatch', 'report_ai_analysis');
             }
             $scope->validate_sources();
@@ -245,7 +245,7 @@ class report_manager {
     public static function delete_course(int $courseid): void {
         global $DB;
 
-        $context = context_course::instance($courseid);
+        $context = course_context::instance($courseid);
         $reports = $DB->get_recordset('report_ai_analysis_reports', ['contextid' => $context->id], '', 'id');
         try {
             foreach ($reports as $report) {

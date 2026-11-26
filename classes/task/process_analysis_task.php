@@ -26,7 +26,7 @@
 namespace report_ai_analysis\task;
 
 use Closure;
-use context;
+use core\context;
 use core\clock;
 use core\di;
 use core\lock\lock_config;

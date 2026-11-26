@@ -25,7 +25,7 @@
 
 namespace report_ai_analysis\privacy;
 
-use context;
+use core\context;
 use core_privacy\local\metadata\collection;
 use core_privacy\local\request\approved_contextlist;
 use core_privacy\local\request\approved_userlist;
@@ -323,7 +323,7 @@ class provider implements
 
         [$insql, $params] = $DB->get_in_or_equal($contextids, SQL_PARAMS_NAMED, $prefix);
         $sql = self::privacy_context_sql() . " {$insql}";
-        if (!in_array((int) \context_system::instance()->id, array_map('intval', $contextids), true)) {
+        if (!in_array((int) \core\context\system::instance()->id, array_map('intval', $contextids), true)) {
             [$indexsql, $indexparams] = $DB->get_in_or_equal($contextids, SQL_PARAMS_NAMED, $prefix . 'idx');
             $sql .= " AND r.contextid {$indexsql}";
             $params += $indexparams;
@@ -342,7 +342,7 @@ class provider implements
      * @return string SQL expression for report alias r, using trusted core constants only
      */
     private static function privacy_context_sql(): string {
-        $systemid = (int) \context_system::instance()->id;
+        $systemid = (int) \core\context\system::instance()->id;
         $courselevel = CONTEXT_COURSE;
         return "CASE WHEN EXISTS (
                     SELECT 1 FROM {context} originalctx
