@@ -888,7 +888,12 @@ final class process_analysis_task_test extends \advanced_testcase {
         $lock = lock_config::get_lock_factory('report_ai_analysis')->get_lock('run:' . $s->report->id . ':1', 0);
         $this->assertNotFalse($lock);
         try {
-            $s->task->execute();
+            try {
+                $s->task->execute();
+                $this->fail('A busy generation must be retried by the task runner, not silently dropped');
+            } catch (\moodle_exception $exception) {
+                $this->assertSame('locktimeout', $exception->errorcode);
+            }
             $this->assertEquals($before, $this->snapshot($s));
             $this->assertSame([], $s->provider->requests);
             $this->assertSame([], $s->provider->availabilitychecks);

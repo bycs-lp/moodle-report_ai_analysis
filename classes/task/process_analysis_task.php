@@ -87,7 +87,7 @@ class process_analysis_task extends adhoc_task {
     }
 
     /**
-     * Execute a current generation; obsolete and concurrently running tasks are harmless no-ops.
+     * Execute a current generation; obsolete tasks are harmless no-ops, a busy generation is retried by core.
      */
     public function execute(): void {
         global $DB;
@@ -106,7 +106,8 @@ class process_analysis_task extends adhoc_task {
         $run = (object) ['id' => $reportid, 'runversion' => $runversion, 'retry_count' => $attempt];
         $runlock = lock_config::get_lock_factory('report_ai_analysis')->get_lock("run:$reportid:$runversion", 0);
         if (!$runlock) {
-            return;
+            // Let the core task runner retry; a finished concurrent run makes the retry a harmless no-op.
+            throw new \moodle_exception('locktimeout');
         }
         // Generations may change during HTTP, but a replacement worker must not log concurrently.
         // This makes a post-insert exception's ID delta attributable without reading personal log text.
