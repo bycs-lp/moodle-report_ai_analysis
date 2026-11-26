@@ -250,6 +250,10 @@ final class process_analysis_task_test extends \advanced_testcase {
         $this->assertStringContainsString('ALPHA_SOURCE', $request['prompt']);
         $this->assertStringContainsString('BETA_SOURCE', $request['prompt']);
         $this->assertStringContainsString('SYSTEM INSTRUCTIONS', $request['prompt']);
+        // Participant contributions follow a fixed boundary declaring them as untrusted data.
+        $notice = get_string('source_data_notice', 'report_ai_analysis');
+        $this->assertLessThan(strpos($request['prompt'], 'ALPHA_SOURCE'), strpos($request['prompt'], $notice));
+        $this->assertGreaterThan(strpos($request['prompt'], $s->report->prompt), strpos($request['prompt'], $notice));
         $this->assertStringContainsString($s->report->prompt, $request['prompt']);
         $this->assertSame('running', $request['report']->status);
         $this->assertNull($request['report']->ai_result);
@@ -1523,7 +1527,11 @@ final class process_analysis_task_test extends \advanced_testcase {
         $rows = $collector->collect()['mod_forum'];
         $this->assertCount(2, $rows);
         $first = $collector->format_for_ai(['mod_forum' => [$rows[0]]]);
-        $system = str_repeat('界', 1000000 - core_text::strlen($first) - core_text::strlen($s->report->prompt) - 4);
+        $notice = get_string('source_data_notice', 'report_ai_analysis');
+        $system = str_repeat(
+            '界',
+            1000000 - core_text::strlen($first) - core_text::strlen($s->report->prompt) - core_text::strlen($notice) - 6
+        );
         set_config('system_prompt', $system, 'report_ai_analysis');
         $s->task->execute();
 

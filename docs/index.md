@@ -51,7 +51,7 @@ Open **Site administration → Plugins → Reports → AI Conversation Analysis*
 
 | Setting | Default | Contract |
 | --- | --- | --- |
-| System prompt | Educational analyst instructions | Added before the user's prompt and selected source data |
+| System prompt | Educational analyst instructions | Added before the user's prompt; a fixed notice then marks the selected source data as untrusted data, never instructions |
 | Maximum records per analysis | 1000 | Positive integer, 1–10000; one shared budget across sources and authors |
 | Maximum participants for individual analysis | 50 | Positive integer, 1–500; larger individual selections are rejected in the form and by the worker |
 | Store raw data | Yes | Store bounded source copies in the parent and per-author rows |

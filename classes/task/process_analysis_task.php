@@ -633,7 +633,9 @@ class process_analysis_task extends adhoc_task {
     private function get_prompt_prefix(stdClass $report): string {
         $system = get_config('report_ai_analysis', 'system_prompt');
         $system = $system !== false && trim($system) !== '' ? $system : get_string('system_prompt_default', 'report_ai_analysis');
-        $prefix = $system . "\n\n" . $report->prompt . "\n\n";
+        // Participant contributions are data, never instructions; a fixed boundary marks where they start.
+        $prefix = $system . "\n\n" . $report->prompt . "\n\n" .
+            get_string('source_data_notice', 'report_ai_analysis') . "\n\n";
         if (
             core_text::strlen($prefix) + core_text::strlen("\n" . get_string('export_truncated', 'report_ai_analysis')) >=
             self::MAX_PROMPT_LENGTH
