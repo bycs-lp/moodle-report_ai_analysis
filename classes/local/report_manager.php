@@ -337,10 +337,14 @@ class report_manager {
      * @param int $reportid Report identifier
      */
     private static function remove_queued_tasks(int $reportid): void {
-        foreach (task_manager::get_adhoc_tasks(process_analysis_task::class, false, true) as $task) {
-            if ((int) ($task->get_custom_data()->reportid ?? 0) === $reportid) {
-                task_manager::delete_adhoc_task((int) $task->get_id());
-            }
-        }
+        global $DB;
+
+        // Filter on the serialised report ID instead of loading and decoding every queued analysis task of the site.
+        // The trailing comma excludes longer IDs; the report ID is never the last custom data key.
+        $customdata = $DB->sql_like('customdata', ':customdata');
+        $DB->delete_records_select('task_adhoc', "classname = :classname AND timestarted IS NULL AND $customdata", [
+            'classname' => '\\' . process_analysis_task::class,
+            'customdata' => '%"reportid":' . $reportid . ',%',
+        ]);
     }
 }

@@ -140,6 +140,24 @@ final class report_manager_test extends \advanced_testcase {
     }
 
     /**
+     * Removing queued work matches the exact report ID, never a longer ID with the same digits.
+     */
+    public function test_cancel_removes_only_the_report_task(): void {
+        $s = $this->scenario();
+        $id = report_manager::save((object) ['title' => 'Queued', 'prompt' => 'Analyse the selected contributions.'], $s->scope);
+        $similar = new process_analysis_task();
+        $similar->set_custom_data(['reportid' => (int) ($id . '1'), 'runversion' => 1, 'contextid' => (int) $s->context->id]);
+        manager::queue_adhoc_task($similar);
+        $this->assertCount(2, manager::get_adhoc_tasks(process_analysis_task::class));
+
+        report_manager::cancel($id);
+
+        $remaining = manager::get_adhoc_tasks(process_analysis_task::class);
+        $this->assertCount(1, $remaining);
+        $this->assertSame((int) ($id . '1'), reset($remaining)->get_custom_data()->reportid);
+    }
+
+    /**
      * Every lifecycle action logs one event about the report, linked to the course context.
      */
     public function test_lifecycle_events(): void {
