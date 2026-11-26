@@ -87,11 +87,11 @@ class templates_table extends table_sql {
      * @return string
      */
     public function col_prompt_preview($row) {
-        $preview = s(substr($row->prompt, 0, 80));
-        if (strlen($row->prompt) > 80) {
+        $preview = \core_text::substr($row->prompt, 0, 80);
+        if (\core_text::strlen($row->prompt) > 80) {
             $preview .= '...';
         }
-        return $preview;
+        return s($preview);
     }
 
     /**
