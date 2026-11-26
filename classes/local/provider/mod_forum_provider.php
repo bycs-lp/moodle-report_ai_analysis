@@ -448,10 +448,14 @@ class mod_forum_provider extends base_provider {
             }
             $output[] = get_string('export_posts', 'report_ai_analysis') . ': ' . self::count_records([$discussion]);
             foreach (self::flatten_posts($discussion['posts']) as $post) {
-                $output[] = '[' . get_string('bynameondate', 'forum', [
-                    'name' => $post['username'],
-                    'date' => userdate($post['created'], '%Y-%m-%d %H:%M:%S'),
-                ]) . ']';
+                $output[] = '[' . get_string('export_post', 'report_ai_analysis', $post['postid']) . '] [' .
+                    get_string('bynameondate', 'forum', [
+                        'name' => $post['username'],
+                        'date' => userdate($post['created'], '%Y-%m-%d %H:%M:%S'),
+                    ]) . ']';
+                if (!empty($post['parentid'])) {
+                    $output[] = get_string('export_reply_to', 'report_ai_analysis', $post['parentid']);
+                }
                 $output[] = get_string('subject', 'forum') . ': ' . $post['subject'];
                 $output[] = self::format_message($post['message'], $post['messageformat']);
                 $output[] = '';

@@ -22,7 +22,7 @@ Install through Moodle's normal plugin installation/upgrade workflow. Configure 
 
 ## Core behaviour
 
-- **Aggregated:** one request for the permitted contributions of all included authors.
+- **Aggregated:** one request for the permitted contributions of all included authors, formatted as complete discussion threads with reply references.
 - **Individual:** one request for each author with included data; requests never include another participant's contributions. Individual results are stored separately and combined as HTML in the parent report.
 - **Filters:** active enrolment, selected participants, roles, groups and source permissions are intersected. An explicitly empty participant selection means nobody, not everybody.
 - **Time:** either boundary can be open (`0`). Chat entries are filtered by request time. Forums select qualifying threads, then retain only permitted posts by selected authors in those threads.

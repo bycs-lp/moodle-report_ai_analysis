@@ -214,6 +214,7 @@ final class process_analysis_task_test extends \advanced_testcase {
             $this->check_complete_unicode_prompt_bound(...$case);
         }
         $this->check_oversized_instruction_prefix_fails_without_transmission();
+        $this->check_aggregated_budget_omits_whole_threads();
         foreach (self::mode_provider() as $case) {
             $this->check_small_raw_budget_is_shared_by_all_copies(...$case);
         }
@@ -259,9 +260,15 @@ final class process_analysis_task_test extends \advanced_testcase {
             $this->assertNull($mapping->ai_result);
             $this->assertNotNull($mapping->source_data);
             $this->assertSame($expected[$userid], $mapping->source_data);
-            $this->assertStringContainsString($mapping->source_data, $request['prompt']);
             $this->assertNull($this->subjects($s)[$userid]->ai_result);
         }
+        // The model receives the discussion as one thread, with the reply linked to its parent post.
+        $this->assertSame(1, substr_count($request['prompt'], '--- ALPHA_ROOT_TITLE ---'));
+        $this->assertStringContainsString(
+            get_string('export_reply_to', 'report_ai_analysis', $s->discussion->firstpost),
+            $request['prompt']
+        );
+        $this->assertLessThan(strpos($request['prompt'], 'BETA_SOURCE'), strpos($request['prompt'], 'ALPHA_SOURCE'));
         $this->assertStringContainsString('ALPHA_SOURCE', $report->raw_data);
         $this->assertStringContainsString('BETA_SOURCE', $report->raw_data);
         $this->assertSame([], $this->queued($s));
@@ -1482,15 +1489,48 @@ final class process_analysis_task_test extends \advanced_testcase {
             $this->assertNotFalse(json_encode($request['prompt'], JSON_THROW_ON_ERROR));
         }
         $subjects = $this->subjects($s);
-        $this->assertCount($mode === 'individual' ? 3 : 1, $subjects);
+        // A single thread which alone exceeds the budget is cut; all its authors stay attributed.
+        $this->assertCount(3, $subjects);
         $texts = array_column($s->provider->requests, 'prompt');
         foreach ($subjects as $subject) {
             $this->assertNotNull($subject->source_data);
-            $this->assertTrue((bool) array_filter(
-                $texts,
-                static fn(string $prompt): bool => str_contains($prompt, $subject->source_data)
-            ));
+            if ($mode === 'individual') {
+                $this->assertTrue((bool) array_filter(
+                    $texts,
+                    static fn(string $prompt): bool => str_contains($prompt, $subject->source_data)
+                ));
+            }
         }
+    }
+
+    /**
+     * The aggregated request omits whole trailing threads beyond the budget; their exclusive authors are not attributed.
+     */
+    private function check_aggregated_budget_omits_whole_threads(): void {
+        $s = $this->scenario();
+        /** @var \mod_forum_generator $generator */
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_forum');
+        $generator->create_discussion([
+            'course' => $s->course->id, 'forum' => $s->forum->id, 'userid' => $s->silent->id,
+            'name' => 'SILENT_THREAD', 'message' => str_repeat('丙', 2000), 'messageformat' => FORMAT_PLAIN,
+        ]);
+        $collector = new data_collector($s->scope);
+        $rows = $collector->collect()['mod_forum'];
+        $this->assertCount(2, $rows);
+        $first = $collector->format_for_ai(['mod_forum' => [$rows[0]]]);
+        $system = str_repeat('界', 1000000 - core_text::strlen($first) - core_text::strlen($s->report->prompt) - 4);
+        set_config('system_prompt', $system, 'report_ai_analysis');
+        $s->task->execute();
+
+        $this->assertSame('completed', $this->report($s)->status);
+        $this->assertSame(1, (int) $this->report($s)->truncated);
+        $prompt = $s->provider->requests[0]['prompt'];
+        $this->assertStringEndsWith($first, $prompt);
+        $this->assertStringNotContainsString('--- ' . $rows[1]['discussionname'] . ' ---', $prompt);
+        $this->assertEqualsCanonicalizing(
+            \report_ai_analysis\local\provider\mod_forum_provider::get_user_ids([$rows[0]]),
+            array_keys($this->subjects($s))
+        );
     }
 
     /**
@@ -1550,11 +1590,15 @@ final class process_analysis_task_test extends \advanced_testcase {
         $this->assertSame('completed', $report->status);
         $length = core_text::strlen((string) $report->raw_data);
         $this->assertLessThanOrEqual(500000, $length);
-        foreach ($this->subjects($s) as $subject) {
+        $this->assertStringContainsString($report->raw_data, $s->provider->requests[0]['prompt']);
+        $collector = new data_collector($s->scope);
+        $owncopies = $collector->get_user_data($collector->collect());
+        foreach ($this->subjects($s) as $userid => $subject) {
             $this->assertLessThanOrEqual(500000, core_text::strlen((string) $subject->source_data));
             $length += core_text::strlen((string) $subject->source_data);
             if ($subject->source_data !== null) {
-                $this->assertStringContainsString($subject->source_data, $s->provider->requests[0]['prompt']);
+                // Subject copies are bounded prefixes of the author's own contributions.
+                $this->assertStringStartsWith($subject->source_data, $owncopies[$userid]);
             }
         }
         $this->assertSame(500000, $length);

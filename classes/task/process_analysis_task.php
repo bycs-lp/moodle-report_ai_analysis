@@ -154,22 +154,26 @@ class process_analysis_task extends adhoc_task {
             $collector = new data_collector($scope, $maxrecords);
             $collected = $collector->collect();
             $individual = $scope->get_analysis_mode() === scope_builder::ANALYSIS_MODE_INDIVIDUAL;
-            $userdata = $collector->get_user_data($collected);
-            $truncated = $collector->is_truncated();
-            $sources = $this->prepare_sources(
-                $userdata,
-                self::MAX_PROMPT_LENGTH - core_text::strlen($prefix),
-                $individual,
-                $truncated
-            );
-
+            $budget = self::MAX_PROMPT_LENGTH - core_text::strlen($prefix);
+            $parent = null;
+            if ($individual) {
+                $userdata = $collector->get_user_data($collected);
+                $truncated = $collector->is_truncated();
+                $sources = $this->prepare_sources($userdata, $budget, $truncated);
+            } else {
+                $truncated = $collector->is_truncated();
+                // The model sees whole threads; subject copies only record each author's own contributions.
+                [$parent, $included] = $this->prepare_aggregated_source($collector, $collected, $budget, $truncated);
+                $sources = $collector->get_user_data($included);
+                $truncated = $truncated || $collector->is_truncated();
+            }
             if ($individual && count($sources) > scope_builder::get_max_individual_subjects()) {
                 throw new \moodle_exception('error_too_many_subjects', 'report_ai_analysis');
             }
 
             // Results of an earlier attempt of this generation were already paid for and are kept.
-            $results = $this->store_sources($run, $sources, $truncated);
-            $requests = $individual ? array_diff_key($sources, $results) : [0 => implode("\n\n", $sources)];
+            $results = $this->store_sources($run, $sources, $parent, $truncated);
+            $requests = $individual ? array_diff_key($sources, $results) : [0 => $parent];
             $provider->require_quota((int) $run->contextid, count($requests));
             $models = [];
             $tokens = 0;
@@ -639,53 +643,82 @@ class process_analysis_task extends adhoc_task {
     }
 
     /**
-     * Bound formatted author text at Unicode character boundaries, including the visible marker.
+     * Bound each author's formatted text at Unicode character boundaries, including the visible marker.
      *
-     * Aggregation concatenates these very same author strings. Entirely omitted authors get no map;
-     * the last included author can have a partial formatted source, explicitly marked as truncated.
-     * This is a text boundary, not a promise to retain complete posts or conversation pairs. Subject
-     * copies are therefore prefixes of what was actually sent, never an uncut alternative payload.
+     * Each author has their own request budget. This is a text boundary, not a promise to retain complete
+     * posts or conversation pairs. Subject copies are prefixes of what was actually sent.
      *
      * @param array $userdata Actual authors' isolated source strings
      * @param int $budget Remaining characters after the instruction prefix
-     * @param bool $individual Whether each author has their own request budget
      * @param bool $truncated Updated truncation flag
-     * @return array Source strings included in requests
+     * @return array Source strings included in requests, keyed by author
      */
-    private function prepare_sources(array $userdata, int $budget, bool $individual, bool &$truncated): array {
+    private function prepare_sources(array $userdata, int $budget, bool &$truncated): array {
         $userdata = array_filter($userdata, static fn(string $text): bool => trim($text) !== '');
         if (!$userdata) {
             throw new \moodle_exception('error_no_data', 'report_ai_analysis');
         }
         $marker = "\n" . get_string('export_truncated', 'report_ai_analysis');
-        $markerlength = core_text::strlen($marker);
-        if ($individual) {
-            foreach ($userdata as &$text) {
-                if (core_text::strlen($text) > $budget) {
-                    $text = core_text::substr($text, 0, $budget - $markerlength) . $marker;
-                    $truncated = true;
+        foreach ($userdata as &$text) {
+            if (core_text::strlen($text) > $budget) {
+                $text = core_text::substr($text, 0, $budget - core_text::strlen($marker)) . $marker;
+                $truncated = true;
+            }
+        }
+        unset($text);
+        return $userdata;
+    }
+
+    /**
+     * Format the aggregated request thread by thread and omit whole trailing threads beyond the budget.
+     *
+     * Only a single remaining thread that alone exceeds the budget is cut, with a visible marker.
+     *
+     * @param data_collector $collector Collector holding the provider mapping
+     * @param array $collected Authorised payload keyed by source type
+     * @param int $budget Remaining characters after the instruction prefix
+     * @param bool $truncated Updated truncation flag
+     * @return array Request text and the payload it actually contains
+     */
+    private function prepare_aggregated_source(data_collector $collector, array $collected, int $budget, bool &$truncated): array {
+        $rows = [];
+        foreach ($collected as $type => $items) {
+            foreach (array_keys($items) as $index) {
+                $rows[] = [$type, $index];
+            }
+        }
+        $select = static function (int $count) use ($rows, $collected): array {
+            $selected = [];
+            foreach (array_slice($rows, 0, $count) as [$type, $index]) {
+                $selected[$type][] = $collected[$type][$index];
+            }
+            return $selected;
+        };
+        $included = $collected;
+        $text = $collector->format_for_ai($included);
+        if (core_text::strlen($text) > $budget) {
+            $truncated = true;
+            // Binary search for the most leading threads that fit, so the text is formatted only log(n) times.
+            [$low, $high] = [0, count($rows) - 1];
+            while ($low < $high) {
+                $middle = intdiv($low + $high + 1, 2);
+                if (core_text::strlen($collector->format_for_ai($select($middle))) <= $budget) {
+                    $low = $middle;
+                } else {
+                    $high = $middle - 1;
                 }
             }
-            unset($text);
-            return $userdata;
-        }
-        $length = array_sum(array_map([core_text::class, 'strlen'], $userdata)) + 2 * (count($userdata) - 1);
-        if ($length <= $budget) {
-            return $userdata;
-        }
-        $truncated = true;
-        $remaining = $budget - $markerlength;
-        $sources = [];
-        foreach ($userdata as $userid => $text) {
-            $remaining -= $sources ? 2 : 0;
-            if ($remaining <= 0) {
-                break;
+            $included = $select(max(1, $low));
+            $text = $collector->format_for_ai($included);
+            if (core_text::strlen($text) > $budget) {
+                $marker = "\n" . get_string('export_truncated', 'report_ai_analysis');
+                $text = core_text::substr($text, 0, $budget - core_text::strlen($marker)) . $marker;
             }
-            $sources[$userid] = core_text::substr($text, 0, $remaining);
-            $remaining -= core_text::strlen($sources[$userid]);
         }
-        $sources[array_key_last($sources)] .= $marker;
-        return $sources;
+        if (trim($text) === '') {
+            throw new \moodle_exception('error_no_data', 'report_ai_analysis');
+        }
+        return [$text, $included];
     }
 
     /**
@@ -697,25 +730,17 @@ class process_analysis_task extends adhoc_task {
      *
      * @param stdClass $run Expected generation
      * @param array $sources Included author strings
+     * @param string|null $request Aggregated request source, or null in individual mode
      * @param bool $truncated Whether collection or request formatting was shortened
      * @return array Results of included authors kept from an earlier attempt of this generation, keyed by user ID
      */
-    private function store_sources(stdClass $run, array $sources, bool $truncated): array {
+    private function store_sources(stdClass $run, array $sources, ?string $request, bool $truncated): array {
         $raw = null;
         $copies = array_fill_keys(array_keys($sources), null);
         if (get_config('report_ai_analysis', 'store_raw_data')) {
             $limit = (int) get_config('report_ai_analysis', 'truncate_raw_data_length');
             $limit = $limit > 0 ? min($limit, self::MAX_RAW_DATA_LENGTH) : self::MAX_RAW_DATA_LENGTH;
-            $parentbudget = intdiv($limit, 2);
-            $parent = '';
-            foreach ($sources as $source) {
-                if ($parentbudget <= 0) {
-                    break;
-                }
-                $part = core_text::substr(($parent !== '' ? "\n\n" : '') . $source, 0, $parentbudget);
-                $parent .= $part;
-                $parentbudget -= core_text::strlen($part);
-            }
+            $parent = core_text::substr($request ?? implode("\n\n", $sources), 0, intdiv($limit, 2));
             $raw = $parent !== '' ? $parent : null;
             $remaining = $limit - core_text::strlen($parent);
             foreach ($sources as $userid => $source) {
