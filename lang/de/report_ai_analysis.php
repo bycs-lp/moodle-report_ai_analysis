@@ -201,6 +201,7 @@ $string['reportupdatedandqueued'] = 'Bericht aktualisiert und zur erneuten Verar
 $string['rerun'] = 'Erneut ausführen';
 $string['rerunreport'] = 'Bericht erneut ausführen';
 $string['rerunreportconfirm'] = 'Möchten Sie den Bericht "{$a}" wirklich erneut ausführen? Dies setzt die aktuellen Ergebnisse zurück und verarbeitet die Analyse erneut.';
+$string['result_restricted'] = 'Dieser Bericht enthält individuelle Ergebnisse pro Teilnehmer. Sie sind nur für die Person sichtbar, die den Bericht erstellt hat.';
 $string['retries'] = 'Wiederholungen';
 $string['retry_on_failure'] = 'Bei Fehler wiederholen';
 $string['retry_on_failure_desc'] = 'Anzahl automatischer Wiederholungen bei vorübergehenden Fehlern (0 = keine Wiederholungen, max. 3)';
@@ -213,7 +214,7 @@ $string['select_roles_help'] = 'Wählen Sie aus, welche Kursrollen einbezogen we
 $string['select_template'] = 'Beispielprompt auswählen...';
 $string['selectstudents'] = 'Bestimmte Schüler auswählen';
 $string['share_reports_in_course'] = 'Berichte im Kurs teilen';
-$string['share_reports_in_course_desc'] = 'Nutzern mit Anzeigerecht erlauben, Berichte anderer Nutzer im selben Kurs zu lesen. Die Freigabe erlaubt niemals Bearbeiten, erneutes Ausführen, Abbrechen oder Löschen. Für Rohdaten bleibt das gesonderte Rohdatenrecht erforderlich.';
+$string['share_reports_in_course_desc'] = 'Nutzern mit Anzeigerecht erlauben, Berichte anderer Nutzer im selben Kurs zu lesen. Die Freigabe erlaubt niemals Bearbeiten, erneutes Ausführen, Abbrechen oder Löschen. Da Berichte mit den Datenzugriffsrechten der erstellenden Person erhoben werden, sehen andere Lesende nur aggregierte Ergebnisse; Rohdaten und individuelle Ergebnisse bleiben der erstellenden Person und Nutzern mit dem Recht, alle Berichte zu sehen, vorbehalten.';
 $string['show_raw_data'] = 'Rohdaten anzeigen';
 $string['sortorder'] = 'Sortierreihenfolge';
 $string['sources'] = 'Datenquellen';

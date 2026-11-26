@@ -31,6 +31,7 @@
     * prompt - AI prompt text
     * haveresult - Whether analysis has result
     * airesult - AI analysis result (HTML)
+    * resultrestricted - Whether individual results are withheld from this viewer
     * aimodel - AI model used
     * duration - Processing duration
     * tokenusage - Tokens used
@@ -66,6 +67,7 @@
         "scopeitems": [{"label": "Data sources", "value": "2"}],
         "prompt": "Analyze student engagement patterns",
         "haveresult": true,
+        "resultrestricted": false,
         "airesult": "<p>Analysis results...</p>",
         "aimodel": "gpt-4",
         "duration": "5.2s",
@@ -184,6 +186,10 @@
         </div>
     </div>
     {{/haveresult}}
+
+    {{#resultrestricted}}
+    <div class="alert alert-info">{{#str}}result_restricted, report_ai_analysis{{/str}}</div>
+    {{/resultrestricted}}
 
     {{^haveresult}}
     {{#status}}

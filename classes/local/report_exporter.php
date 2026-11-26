@@ -115,7 +115,9 @@ final class report_exporter {
             'scope' => empty($this->report->scope_details) ? [] : json_decode($this->report->scope_details, true),
             'prompt' => $this->format_prompt(),
             'promptformat' => FORMAT_HTML,
-            'ai_result' => $this->report->status === 'completed' ? $this->format_result() : null,
+            'ai_result' => $this->report->status === 'completed' && !$this->is_result_restricted() ?
+                $this->format_result() : null,
+            'result_restricted' => $this->report->status === 'completed' && $this->is_result_restricted(),
             'resultformat' => FORMAT_HTML,
             'status' => $this->report->status,
             'error_message' => null,
@@ -142,11 +144,41 @@ final class report_exporter {
                 $data['error_details'] = $details;
             }
         }
-        if (has_capability('report/ai_analysis:viewrawdata', $this->context) && !empty($this->report->raw_data)) {
+        if (
+            has_capability('report/ai_analysis:viewrawdata', $this->context) && $this->can_view_participant_data() &&
+            !empty($this->report->raw_data)
+        ) {
             $data['raw_data'] = $this->report->raw_data;
         }
 
         return $data;
+    }
+
+    /**
+     * Whether the viewer may see participant-level data, which was collected with the creator's source rights.
+     *
+     * Shared readers without viewall only get the aggregated result, never raw data or individual results.
+     *
+     * @return bool Whether the viewer owns the report or holds viewall
+     */
+    private function can_view_participant_data(): bool {
+        global $USER;
+
+        return (int) $this->report->userid === (int) $USER->id ||
+            has_capability('report/ai_analysis:viewall', $this->context);
+    }
+
+    /**
+     * Whether the result consists of individual per-participant results the viewer must not see.
+     *
+     * @return bool Whether the result is withheld from this viewer
+     */
+    private function is_result_restricted(): bool {
+        if ($this->can_view_participant_data() || empty($this->report->scope_details)) {
+            return false;
+        }
+        $mode = scope_builder::parse($this->report->scope_details)->analysis_mode ?? null;
+        return $mode === scope_builder::ANALYSIS_MODE_INDIVIDUAL;
     }
 
     /**
@@ -236,6 +268,7 @@ final class report_exporter {
             'prompt' => $export['prompt'],
             'haveresult' => $export['ai_result'] !== null && trim($export['ai_result']) !== '',
             'airesult' => $export['ai_result'],
+            'resultrestricted' => $export['result_restricted'],
             'aimodel' => $export['ai_model'] ?? '-',
             'duration' => $duration,
             'tokenusage' => $export['token_usage'] ?? '-',

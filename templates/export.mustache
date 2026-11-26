@@ -31,6 +31,7 @@
         "scopeitems": [{"label": "Data sources", "value": "1"}],
         "prompt": "<p>Analyze the discussion.</p>",
         "haveresult": true,
+        "resultrestricted": false,
         "airesult": "<p>Result.</p>",
         "aimodel": "Example model",
         "duration": "2 seconds",
@@ -83,6 +84,9 @@
     <div class="warning">{{> local_ai_manager/ai_info_warning }}</div>
     <div class="ai-result">{{{airesult}}}</div>
     {{/haveresult}}
+    {{#resultrestricted}}
+    <p class="warning">{{#str}}result_restricted, report_ai_analysis{{/str}}</p>
+    {{/resultrestricted}}
     {{#haserror}}
     <h2>{{#str}}error, moodle{{/str}}</h2>
     <p>{{errormessage}}</p>

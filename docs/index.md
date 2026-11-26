@@ -31,7 +31,7 @@ The queued task runs as the user who requested the action. Current course, repor
 
 ## Reading, sharing and actions
 
-With sharing off, users with `view` read their own reports; `viewall` extends this to other owners. With sharing on, `view` permits reading other reports in the same course. Sharing is always read-only. `manageall` extends ownership for an action but never supplies its capability. Raw data always requires `viewrawdata` as well as permission to read the report.
+With sharing off, users with `view` read their own reports; `viewall` extends this to other owners. With sharing on, `view` permits reading other reports in the same course. Sharing is always read-only. `manageall` extends ownership for an action but never supplies its capability. Raw data always requires `viewrawdata` as well as permission to read the report. Because reports are collected with the creator's source rights, raw data and individual results of foreign reports are only shown to the owner and to `viewall` holders; other shared readers only see aggregated results.
 
 | Status | Read details | Edit | Re-run | Cancel | Delete | Export |
 | --- | --- | --- | --- | --- | --- | --- |

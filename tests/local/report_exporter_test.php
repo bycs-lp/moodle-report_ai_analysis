@@ -17,6 +17,7 @@
 namespace report_ai_analysis\local;
 
 use report_ai_analysis\error_info;
+use report_ai_analysis\scope_builder;
 
 /**
  * Tests safe, authorized and format-aware export presentation.
@@ -232,6 +233,32 @@ final class report_exporter_test extends \advanced_testcase {
         accesslib_clear_all_caches_for_unit_testing();
         $this->setUser($teacher);
         $this->assertSame('Private raw data marker', $exporter->get_data()['raw_data']);
+
+        // Shared readers without viewall get aggregated results only, never raw data or individual results.
+        $reader = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($reader->id, $this->course->id, $roleid);
+        set_config('share_reports_in_course', 1, 'report_ai_analysis');
+        $individual = $this->create_report([
+            'userid' => $teacher->id,
+            'raw_data' => 'Private raw data marker',
+            'ai_result' => '<p>Individual result marker</p>',
+            'scope_details' => (new scope_builder((int) $this->course->id))->set_analysis_mode('individual')->build(),
+        ]);
+        $this->setUser($reader);
+        foreach ([$report, $individual] as $shared) {
+            $data = (new report_exporter($shared, $this->context))->get_data();
+            $this->assertArrayNotHasKey('raw_data', $data);
+            $this->assertSame($shared === $individual, $data['result_restricted']);
+            $this->assertSame($shared === $individual, $data['ai_result'] === null);
+        }
+        $this->assertStringContainsString(
+            get_string('result_restricted', 'report_ai_analysis'),
+            (new report_exporter($individual, $this->context))->get_html($OUTPUT)
+        );
+        $this->setUser($teacher);
+        $ownerdata = (new report_exporter($individual, $this->context))->get_data();
+        $this->assertStringContainsString('Individual result marker', $ownerdata['ai_result']);
+        set_config('share_reports_in_course', 0, 'report_ai_analysis');
 
         // Pending, running and cancelled reports cannot be downloaded as final exports.
         $this->setAdminUser();

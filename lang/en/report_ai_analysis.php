@@ -201,6 +201,7 @@ $string['reportupdatedandqueued'] = 'Report updated and queued for re-processing
 $string['rerun'] = 'Re-run';
 $string['rerunreport'] = 'Re-run Report';
 $string['rerunreportconfirm'] = 'Are you sure you want to re-run the report "{$a}"? This will reset the current results and process the analysis again.';
+$string['result_restricted'] = 'This report contains individual results per participant. They are only visible to the creator of the report.';
 $string['retries'] = 'Retries';
 $string['retry_on_failure'] = 'Retry on failure';
 $string['retry_on_failure_desc'] = 'Number of automatic retries for transient errors (0 = no retries, max 3)';
@@ -213,7 +214,7 @@ $string['select_roles_help'] = 'Select which course roles to include. Leave empt
 $string['select_template'] = 'Choose an example prompt...';
 $string['selectstudents'] = 'Select specific students';
 $string['share_reports_in_course'] = 'Share reports in course';
-$string['share_reports_in_course_desc'] = 'Allow users with the view capability to read other users\' reports in the same course. Sharing never grants editing, re-run, cancel or delete permissions. Raw data still requires the separate view raw data capability.';
+$string['share_reports_in_course_desc'] = 'Allow users with the view capability to read other users\' reports in the same course. Sharing never grants editing, re-run, cancel or delete permissions. Reports are read with the creator\'s data access, so shared readers only see aggregated results; raw data and individual results remain visible to the creator and to users who may view all reports.';
 $string['show_raw_data'] = 'Show raw data';
 $string['sortorder'] = 'Sort order';
 $string['sources'] = 'Data sources';
