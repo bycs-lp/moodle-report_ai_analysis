@@ -97,7 +97,14 @@ if (!$confirm) {
     exit;
 }
 
-report_manager::rerun($id);
+try {
+    report_manager::rerun($id);
+} catch (moodle_exception $exception) {
+    if (!report_manager::is_availability_error($exception)) {
+        throw $exception;
+    }
+    redirect($indexurl, $exception->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+}
 redirect(
     $indexurl,
     get_string('reportrerunsuccess', 'report_ai_analysis'),

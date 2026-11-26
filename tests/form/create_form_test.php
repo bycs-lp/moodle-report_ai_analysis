@@ -94,6 +94,7 @@ final class create_form_test extends \advanced_testcase {
         $cases = [
             [['title' => '', 'prompt' => str_repeat('ä', 9)], ['prompt']],
             [['title' => '', 'prompt' => str_repeat('ä', 10)], []],
+            [['title' => '', 'prompt' => str_repeat(' ', 10) . 'too short'], ['prompt']],
             [['title' => '', 'prompt' => str_repeat('😀', 10001)], ['prompt']],
             [['title' => str_repeat('ä', 255), 'prompt' => 'Analyze this discussion.'], []],
             [['title' => str_repeat('ä', 256), 'prompt' => 'Analyze this discussion.'], ['title']],

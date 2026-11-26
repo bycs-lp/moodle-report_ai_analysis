@@ -102,9 +102,21 @@ if ($isedit && $report) {
 if ($mform->is_cancelled()) {
     redirect($indexurl);
 } else if ($data = $mform->get_data()) {
-    $reportid = report_manager::save($data, $mform->get_scope($data), $reportid ?: null);
-    $message = get_string($isedit ? 'reportupdatedandqueued' : 'analysisqueued', 'report_ai_analysis');
-    redirect($indexurl, $message, null, \core\output\notification::NOTIFY_SUCCESS);
+    try {
+        report_manager::save($data, $mform->get_scope($data), $reportid ?: null);
+        $saved = true;
+    } catch (moodle_exception $exception) {
+        if (!report_manager::is_availability_error($exception)) {
+            throw $exception;
+        }
+        // Keep the entered data and show why the AI backend cannot accept the analysis now.
+        \core\notification::error($exception->getMessage());
+        $saved = false;
+    }
+    if ($saved) {
+        $message = get_string($isedit ? 'reportupdatedandqueued' : 'analysisqueued', 'report_ai_analysis');
+        redirect($indexurl, $message, null, \core\output\notification::NOTIFY_SUCCESS);
+    }
 }
 
 // Render page.

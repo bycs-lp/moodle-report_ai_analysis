@@ -59,6 +59,28 @@ class report_manager {
     }
 
     /**
+     * Whether an exception reports that the AI backend cannot accept the request right now.
+     *
+     * Such failures are shown as a notification on the form instead of an error page.
+     *
+     * @param \Throwable $exception Exception thrown by queueing
+     * @return bool Whether the exception is an availability or quota failure
+     */
+    public static function is_availability_error(\Throwable $exception): bool {
+        if (!$exception instanceof \moodle_exception) {
+            return false;
+        }
+        if ($exception->module === 'local_ai_manager') {
+            return $exception->errorcode === 'error_limitreached';
+        }
+        return $exception->module === 'report_ai_analysis' && in_array(
+            $exception->errorcode,
+            ['error_ai_request', 'error_purposenotconfigured', 'error_terms_not_accepted'],
+            true
+        );
+    }
+
+    /**
      * Create or edit a report and its task in one transaction.
      *
      * @param stdClass $data Author-supplied title and prompt; all other fields are ignored

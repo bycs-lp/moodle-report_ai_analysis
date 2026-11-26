@@ -140,6 +140,19 @@ final class report_manager_test extends \advanced_testcase {
     }
 
     /**
+     * Only backend availability and quota failures are shown on the form; other failures stay errors.
+     */
+    public function test_availability_errors_are_classified(): void {
+        $this->assertTrue(report_manager::is_availability_error(new \moodle_exception('error_limitreached', 'local_ai_manager')));
+        foreach (['error_ai_request', 'error_purposenotconfigured', 'error_terms_not_accepted'] as $code) {
+            $this->assertTrue(report_manager::is_availability_error(new \moodle_exception($code, 'report_ai_analysis')));
+        }
+        $this->assertFalse(report_manager::is_availability_error(new \moodle_exception('error_prompt_too_short', 'report_ai_analysis')));
+        $this->assertFalse(report_manager::is_availability_error(new \moodle_exception('error_ai_request', 'local_ai_manager')));
+        $this->assertFalse(report_manager::is_availability_error(new \coding_exception('error_ai_request')));
+    }
+
+    /**
      * Removing queued work matches the exact report ID, never a longer ID with the same digits.
      */
     public function test_cancel_removes_only_the_report_task(): void {

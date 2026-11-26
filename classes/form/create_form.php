@@ -344,7 +344,8 @@ class create_form extends \moodleform {
             $errors['title'] = get_string('error_title_too_long', 'report_ai_analysis');
         }
         $promptlength = \core_text::strlen($data['prompt'] ?? '');
-        if ($promptlength < 10) {
+        // Whitespace alone is no instruction; the report manager applies the same rule.
+        if (\core_text::strlen(trim($data['prompt'] ?? '')) < 10) {
             $errors['prompt'] = get_string('error_prompt_too_short', 'report_ai_analysis');
         }
 
