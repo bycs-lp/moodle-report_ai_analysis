@@ -23,6 +23,7 @@ use local_ai_manager\base_purpose;
 use local_ai_manager\local\config_manager;
 use local_ai_manager\local\connector_factory;
 use local_ai_manager\local\tenant;
+use local_ai_manager\local\tenant_factory;
 use local_ai_manager\local\userinfo;
 use local_ai_manager\local\userusage;
 use report_ai_analysis\local\ai_request_provider;
@@ -97,12 +98,14 @@ class behat_report_ai_analysis extends behat_base {
         set_config('restricttenants', 1, 'local_ai_manager');
         set_config('allowedtenants', implode("\n", array_keys($tenants)), 'local_ai_manager');
         foreach (array_keys($tenants) as $identifier) {
-            $config = new config_manager(new tenant($identifier));
+            $tenantfactory = new tenant_factory();
+            $tenantfactory->set(new tenant($identifier));
+            $config = new config_manager($tenantfactory);
             $factory = new connector_factory($config);
             $instance = $factory->get_new_instance('chatgpt');
             $instance->set_name('AI analysis Behat fixture');
             $instance->set_tenant($identifier);
-            $instance->set_model(0);
+            $instance->set_model_id(0);
             $instance->set_endpoint('https://ai-analysis-behat.invalid/v1/chat/completions');
             $instance->set_apikey('behat-placeholder-not-a-secret');
             $instance->set_useglobalapikey(false);
@@ -1147,7 +1150,7 @@ class behat_report_ai_analysis extends behat_base {
         $originalsession = clone $SESSION;
         $originalcourse = $COURSE;
         $services = [];
-        foreach ([tenant::class, config_manager::class, connector_factory::class] as $service) {
+        foreach ([tenant_factory::class, config_manager::class, connector_factory::class] as $service) {
             $services[$service] = \core\di::get($service);
         }
         try {
@@ -1155,9 +1158,10 @@ class behat_report_ai_analysis extends behat_base {
             if ($courseid) {
                 $COURSE = get_course($courseid);
             }
-            $tenant = new tenant();
-            $config = new config_manager($tenant);
-            \core\di::set(tenant::class, $tenant);
+            // An unset tenant factory resolves the tenant of the switched user.
+            $tenantfactory = new tenant_factory();
+            $config = new config_manager($tenantfactory);
+            \core\di::set(tenant_factory::class, $tenantfactory);
             \core\di::set(config_manager::class, $config);
             \core\di::set(connector_factory::class, new connector_factory($config));
             return $callback();
