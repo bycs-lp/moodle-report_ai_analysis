@@ -75,15 +75,16 @@ class report_access {
      *
      * @param stdClass $report Persisted report
      * @param int|null $userid Acting user
+     * @param bool|null $courseaccess Course access already checked for this user and the report's course in this request
      * @return bool Whether reading is allowed
      */
-    public static function can_view(stdClass $report, ?int $userid = null): bool {
+    public static function can_view(stdClass $report, ?int $userid = null, ?bool $courseaccess = null): bool {
         global $USER;
 
         $userid = $userid ?? (int) $USER->id;
         $context = context::instance_by_id($report->contextid, IGNORE_MISSING);
         if (
-            !$context || !self::can_access_course($context, $userid) ||
+            !$context || !($courseaccess ?? self::can_access_course($context, $userid)) ||
                 !has_capability('report/ai_analysis:view', $context, $userid)
         ) {
             return false;
@@ -99,9 +100,15 @@ class report_access {
      * @param stdClass $report Persisted report
      * @param string $capability Full action capability
      * @param int|null $userid Acting user
+     * @param bool|null $courseaccess Course access already checked for this user and the report's course in this request
      * @return bool Whether the mutation is allowed
      */
-    public static function can_manage(stdClass $report, string $capability, ?int $userid = null): bool {
+    public static function can_manage(
+        stdClass $report,
+        string $capability,
+        ?int $userid = null,
+        ?bool $courseaccess = null
+    ): bool {
         global $USER;
 
         if (!in_array($capability, self::WRITE_CAPABILITIES, true)) {
@@ -109,7 +116,10 @@ class report_access {
         }
         $userid = $userid ?? (int) $USER->id;
         $context = context::instance_by_id($report->contextid, IGNORE_MISSING);
-        if (!$context || !self::can_access_course($context, $userid) || !has_capability($capability, $context, $userid)) {
+        if (
+            !$context || !($courseaccess ?? self::can_access_course($context, $userid)) ||
+                !has_capability($capability, $context, $userid)
+        ) {
             return false;
         }
         return (int) $report->userid === $userid || has_capability('report/ai_analysis:manageall', $context, $userid);

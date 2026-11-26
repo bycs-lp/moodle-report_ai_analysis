@@ -52,6 +52,9 @@ class reports_table extends table_sql {
     /** @var array|null Availability shared by all action cells in this table. */
     private ?array $availability = null;
 
+    /** @var bool|null Current user's course access, checked once for all rows of this course table. */
+    private ?bool $courseaccess = null;
+
     /**
      * Constructor.
      *
@@ -262,7 +265,8 @@ class reports_table extends table_sql {
      * @return string Action links
      */
     protected function col_actions(\stdClass $row): string {
-        if (!report_access::can_view($row)) {
+        $this->courseaccess ??= report_access::can_access_course($this->context);
+        if (!report_access::can_view($row, courseaccess: $this->courseaccess)) {
             return '';
         }
         $actions = [];
@@ -280,9 +284,10 @@ class reports_table extends table_sql {
             $actions[] = html_writer::link($exporturl, get_string('export', 'report_ai_analysis'));
         }
 
-        $canrerun = report_access::can_manage($row, 'report/ai_analysis:rerun') &&
+        $canrerun = report_access::can_manage($row, 'report/ai_analysis:rerun', courseaccess: $this->courseaccess) &&
             in_array($row->status, ['completed', 'failed', 'cancelled'], true);
-        $canedit = report_access::can_manage($row, 'report/ai_analysis:create') && $row->status !== 'running';
+        $canedit = report_access::can_manage($row, 'report/ai_analysis:create', courseaccess: $this->courseaccess) &&
+            $row->status !== 'running';
         if (($canrerun || $canedit) && $this->availability === null) {
             $this->availability = \core\di::get(ai_availability::class)->get_availability($this->context);
         }
@@ -320,7 +325,7 @@ class reports_table extends table_sql {
         }
 
         // Delete action (if user has permission).
-        $candelete = report_access::can_manage($row, 'report/ai_analysis:delete');
+        $candelete = report_access::can_manage($row, 'report/ai_analysis:delete', courseaccess: $this->courseaccess);
         if ($candelete) {
             $deleteurl = new moodle_url('/report/ai_analysis/index.php', [
                 'action' => 'delete',
