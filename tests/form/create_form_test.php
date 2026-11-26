@@ -256,6 +256,19 @@ final class create_form_test extends \advanced_testcase {
         $this->assertStringNotContainsString('<img src=x', $html);
         $this->assertStringNotContainsString('onerror', $html);
 
+        // Participants are searched on demand: only selected participants are rendered, by name.
+        $other = $this->getDataGenerator()->create_and_enrol($this->course, 'student', ['firstname' => 'Unselected']);
+        $form = $this->get_form();
+        $form->set_data(['all_participants' => 0, 'participants' => [(int) $participant->id]]);
+        $xpath = $this->get_xpath($form->render());
+        $select = $xpath->query('//select[@name="participants[]"]')->item(0);
+        $this->assertSame((string) $this->course->id, $select->getAttribute('data-courseid'));
+        $options = $xpath->query('//select[@name="participants[]"]/option');
+        $this->assertCount(1, $options);
+        $this->assertSame((string) $participant->id, $options->item(0)->getAttribute('value'));
+        $this->assertSame(fullname($participant), $options->item(0)->getAttribute('data-html'));
+        $this->assertStringNotContainsString(fullname($other), $form->render());
+
         // Legacy participant/role fields load into the current form rather than disappearing.
         $legacy = create_form::get_initial_data((object) [
             'title' => 'Legacy report',

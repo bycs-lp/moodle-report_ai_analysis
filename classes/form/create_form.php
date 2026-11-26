@@ -193,19 +193,6 @@ class create_form extends \moodleform {
             $mform->addHelpButton('roleids', 'select_roles', 'report_ai_analysis');
         }
 
-        // Keep the selector within the same participant boundary used by the collector.
-        $scope = new scope_builder($courseid);
-        $allowedids = array_fill_keys($scope->get_participants_in_scope(), true);
-        $namefields = \core_user\fields::for_name()->get_sql('u', false, '', '', false)->selects;
-        $enrolledusers = get_enrolled_users($context, '', 0, 'u.id, ' . $namefields, null, 0, 0, true);
-
-        $participants = [];
-        foreach ($enrolledusers as $user) {
-            if (isset($allowedids[$user->id])) {
-                $participants[$user->id] = s(fullname($user));
-            }
-        }
-
         $mform->addElement(
             'advcheckbox',
             'all_participants',
@@ -215,21 +202,28 @@ class create_form extends \moodleform {
         $mform->setType('all_participants', PARAM_BOOL);
         $mform->setDefault('all_participants', 1);
 
-        if (!empty($participants)) {
-            // Add participant selection field.
-            $select = $mform->addElement(
-                'autocomplete',
-                'participants',
-                get_string('select_participants', 'report_ai_analysis'),
-                $participants
-            );
-            $select->setMultiple(true);
-            $mform->setType('participants', PARAM_INT);
-            $mform->addHelpButton('participants', 'select_participants', 'report_ai_analysis');
+        // Participants are searched on demand; rendering every enrolled user does not scale to large courses.
+        // The collector still intersects the selection with the permitted participants.
+        $mform->addElement(
+            'autocomplete',
+            'participants',
+            get_string('select_participants', 'report_ai_analysis'),
+            [],
+            [
+                'multiple' => true,
+                'ajax' => 'report_ai_analysis/participant_selector',
+                'data-courseid' => $courseid,
+                'valuehtmlcallback' => static function ($userid): string|false {
+                    $user = \core_user::get_user((int) $userid);
+                    return $user && !$user->deleted ? s(fullname($user)) : false;
+                },
+            ]
+        );
+        $mform->setType('participants', PARAM_INT);
+        $mform->addHelpButton('participants', 'select_participants', 'report_ai_analysis');
 
-            // Disable participants field when "all participants" is checked.
-            $mform->disabledIf('participants', 'all_participants', 'checked');
-        }
+        // Disable participants field when "all participants" is checked.
+        $mform->disabledIf('participants', 'all_participants', 'checked');
         $mform->addElement('html', \html_writer::div(
             get_string('individual_mode_warning', 'report_ai_analysis'),
             'alert alert-warning',
