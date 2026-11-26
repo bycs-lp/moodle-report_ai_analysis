@@ -115,5 +115,6 @@ $output = $PAGE->get_renderer('report_ai_analysis');
 $page = new index_page($courseid);
 
 echo $OUTPUT->header();
+\core\report_helper::print_report_selector(get_string('pluginname', 'report_ai_analysis'));
 echo $output->render($page);
 echo $OUTPUT->footer();

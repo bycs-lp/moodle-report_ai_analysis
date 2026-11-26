@@ -25,6 +25,8 @@ Feature: Basic navigation and access to AI Analysis Report
     When I navigate to "Reports > AI Conversation Analysis" in current page administration
     Then I should see "AI Conversation Analysis"
     And I should see "New analysis"
+    And "Report" "field" should exist in the "tertiary-navigation" "region"
+    And I should see "AI Conversation Analysis" in the "tertiary-navigation" "region"
     Given I am on the "Course 1" "Course" page logged in as "manager1"
     When I navigate to "Reports" in current page administration
     Then I should see "AI Conversation Analysis"
