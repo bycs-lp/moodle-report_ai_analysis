@@ -246,7 +246,12 @@ class create_form extends \moodleform {
     private function add_group_filter(\MoodleQuickForm $mform, int $courseid): void {
         global $DB;
 
-        $groups = $DB->get_records_menu('groups', ['courseid' => $courseid], 'name', 'id, name');
+        $context = \core\context\course::instance($courseid);
+        // The autocomplete renders option labels unescaped.
+        $groups = array_map(
+            static fn(string $name): string => format_string($name, true, ['context' => $context]),
+            $DB->get_records_menu('groups', ['courseid' => $courseid], 'name', 'id, name')
+        );
 
         if (!empty($groups)) {
             $select = $mform->addElement('autocomplete', 'groups', get_string('groups', 'report_ai_analysis'), $groups);

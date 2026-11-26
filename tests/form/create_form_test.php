@@ -250,6 +250,12 @@ final class create_form_test extends \advanced_testcase {
         }
         $this->assertSame($scope->build(), $form->get_scope($defaults)->build());
 
+        // Group names are escaped although the autocomplete renders its option labels unescaped.
+        $this->getDataGenerator()->create_group(['courseid' => $this->course->id, 'name' => 'Group <img src=x onerror=alert(1)>']);
+        $html = $this->get_form()->render();
+        $this->assertStringNotContainsString('<img src=x', $html);
+        $this->assertStringNotContainsString('onerror', $html);
+
         // Legacy participant/role fields load into the current form rather than disappearing.
         $legacy = create_form::get_initial_data((object) [
             'title' => 'Legacy report',
