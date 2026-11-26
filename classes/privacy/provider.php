@@ -100,20 +100,6 @@ class provider implements
             'privacy:metadata:report_ai_analysis_users'
         );
 
-        $collection->add_plugintype_link(
-            'local_ai_manager',
-            [
-                'userid' => 'privacy:metadata:local_ai_manager:userid',
-                'contextid' => 'privacy:metadata:local_ai_manager:contextid',
-                'itemid' => 'privacy:metadata:local_ai_manager:itemid',
-                'prompttext' => 'privacy:metadata:local_ai_manager:prompttext',
-                'promptcompletion' => 'privacy:metadata:local_ai_manager:promptcompletion',
-                'requestoptions' => 'privacy:metadata:local_ai_manager:requestoptions',
-                'timecreated' => 'privacy:metadata:local_ai_manager:timecreated',
-            ],
-            'privacy:metadata:local_ai_manager'
-        );
-
         $collection->add_external_location_link(
             'ai_service',
             [

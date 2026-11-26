@@ -32,7 +32,6 @@ use core\di;
 use core_privacy\local\metadata\collection;
 use core_privacy\local\metadata\types\database_table;
 use core_privacy\local\metadata\types\external_location;
-use core_privacy\local\metadata\types\plugintype_link;
 use core_privacy\local\request\approved_contextlist;
 use core_privacy\local\request\approved_userlist;
 use core_privacy\local\request\transform;
@@ -75,17 +74,12 @@ final class privacy_test extends \core_privacy\tests\provider_testcase {
             $items[$item->get_name()] = $item;
         }
 
-        $this->assertCount(4, $items);
+        $this->assertCount(3, $items);
         foreach (['report_ai_analysis_reports', 'report_ai_analysis_users'] as $table) {
             $this->assertInstanceOf(database_table::class, $items[$table]);
             $columns = array_diff(array_keys($DB->get_columns($table)), ['id']);
             $this->assertEqualsCanonicalizing($columns, array_keys($items[$table]->get_privacy_fields()));
         }
-        $this->assertInstanceOf(plugintype_link::class, $items['local_ai_manager']);
-        $this->assertEqualsCanonicalizing(
-            ['userid', 'contextid', 'itemid', 'prompttext', 'promptcompletion', 'requestoptions', 'timecreated'],
-            array_keys($items['local_ai_manager']->get_privacy_fields())
-        );
         $this->assertInstanceOf(external_location::class, $items['ai_service']);
         $this->assertEqualsCanonicalizing(['prompt', 'source_data'], array_keys($items['ai_service']->get_privacy_fields()));
         $this->assertTrue(get_string_manager()->string_exists($items['ai_service']->get_summary(), 'report_ai_analysis'));
