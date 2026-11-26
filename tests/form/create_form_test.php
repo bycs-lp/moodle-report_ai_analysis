@@ -117,6 +117,16 @@ final class create_form_test extends \advanced_testcase {
         $this->assertNotNull($zerodata);
         $this->assertSame('0', $zerodata->title);
 
+        // The prompt is instruction text, so submitted markup is removed at the input boundary.
+        create_form::mock_submit([
+            'title' => 'Markup',
+            'prompt' => 'Analyse the data <img src=x onerror=alert(1)> if x < 5',
+            'all_participants' => 1,
+        ]);
+        $markupdata = $this->get_form()->get_data();
+        $this->assertNotNull($markupdata);
+        $this->assertSame('Analyse the data  if x < 5', $markupdata->prompt);
+
         // Client-side maxlength is not the only guard against an oversized submitted title.
         create_form::mock_submit(['title' => str_repeat('ä', 256), 'prompt' => 'Analyze this discussion.']);
         $this->assertNull($this->get_form()->get_data());

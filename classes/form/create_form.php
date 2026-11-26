@@ -80,7 +80,7 @@ class create_form extends \moodleform {
             'cols' => 60,
             'id' => 'id_prompt',
         ]);
-        $mform->setType('prompt', PARAM_RAW);
+        $mform->setType('prompt', PARAM_TEXT);
         $mform->addRule('prompt', get_string('required'), 'required', null, 'client');
         $mform->addHelpButton('prompt', 'prompt', 'report_ai_analysis');
 
