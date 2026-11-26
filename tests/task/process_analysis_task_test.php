@@ -645,7 +645,7 @@ final class process_analysis_task_test extends \advanced_testcase {
     }
 
     /**
-     * A cached role definition must not authorise a CLI worker after a database-side permission change.
+     * A stale cached role definition is refreshed, so a CLI worker fails closed after a database-side permission change.
      */
     private function check_stale_role_definition_cache_fails_closed(): void {
         global $DB;

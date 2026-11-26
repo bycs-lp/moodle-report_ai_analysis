@@ -71,6 +71,9 @@ class process_analysis_task extends adhoc_task {
     /** @var int Hard maximum number of explicitly scheduled retries. */
     private const MAX_RETRIES = 3;
 
+    /** @var bool Whether this execution has already verified the process-cached role definitions. */
+    private bool $roledefinitionsverified = false;
+
     /**
      * Get task name.
      *
@@ -318,8 +321,9 @@ class process_analysis_task extends adhoc_task {
     /**
      * Recheck the account, course, action and ownership using the actual executing user.
      *
-     * CLI access caches can outlive another process's permission changes. Reload enrolments and
-     * assignments, and fail closed if cached definitions differ from the core uncached role API.
+     * CLI access caches can outlive another process's permission changes. Enrolments and assignments
+     * are reloaded on every check. The expensive comparison of the role definitions with the uncached
+     * core role API runs once per execution; stale definitions of the actor's roles are refreshed.
      * This does not purge site-wide caches, change capabilities or impersonate another user.
      *
      * @param stdClass $report Current report
@@ -332,21 +336,19 @@ class process_analysis_task extends adhoc_task {
         if ($userid === false || $userid !== (int) ($USER->id ?? 0) || !in_array($report->action, ['create', 'rerun'], true)) {
             throw new \moodle_exception('error_access_revoked', 'report_ai_analysis');
         }
-        reload_all_capabilities();
-        $roleids = $DB->get_fieldset_select('role_assignments', 'DISTINCT roleid', 'userid = :userid', ['userid' => $userid]);
-        $roleids = array_values(array_unique(array_filter(array_merge(
-            $roleids,
-            [$CFG->defaultuserroleid ?? 0, $CFG->defaultfrontpageroleid ?? 0]
-        ))));
-        if (get_role_definitions($roleids) != get_role_definitions_uncached($roleids)) {
-            throw new \moodle_exception(
-                'error_access_revoked',
-                'report_ai_analysis',
-                '',
-                null,
-                'Role definitions changed during this worker process'
-            );
+        if (!$this->roledefinitionsverified) {
+            $roleids = $DB->get_fieldset_select('role_assignments', 'DISTINCT roleid', 'userid = :userid', ['userid' => $userid]);
+            $roleids = array_values(array_unique(array_filter(array_merge(
+                $roleids,
+                [$CFG->defaultuserroleid ?? 0, $CFG->defaultfrontpageroleid ?? 0]
+            ))));
+            if (get_role_definitions($roleids) != get_role_definitions_uncached($roleids)) {
+                // A long-running cron process can hold outdated definitions; refresh only the actor's roles.
+                accesslib_clear_role_cache($roleids);
+            }
+            $this->roledefinitionsverified = true;
         }
+        reload_all_capabilities();
         $context = context::instance_by_id($report->contextid, IGNORE_MISSING);
         if (!$context || $context->contextlevel !== CONTEXT_COURSE) {
             throw new \moodle_exception('error_access_revoked', 'report_ai_analysis');
