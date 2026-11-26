@@ -120,12 +120,16 @@ class provider implements
      */
     public static function get_contexts_for_userid(int $userid): contextlist {
         $contextlist = new contextlist();
-                $contextsql = self::privacy_context_sql();
-                $sql = "SELECT DISTINCT {$contextsql} AS id
-                                    FROM {report_ai_analysis_reports} r
-                                 WHERE r.userid = :ownerid OR EXISTS (
-                                               SELECT 1 FROM {report_ai_analysis_users} u
-                                                WHERE u.reportid = r.id AND u.userid = :subjectid)";
+        $contextsql = self::privacy_context_sql();
+        // Two indexed branches instead of an OR across the report and subject tables.
+        $sql = "SELECT {$contextsql} AS id
+                  FROM {report_ai_analysis_reports} r
+                 WHERE r.userid = :ownerid
+                 UNION
+                SELECT {$contextsql} AS id
+                  FROM {report_ai_analysis_users} u
+                  JOIN {report_ai_analysis_reports} r ON r.id = u.reportid
+                 WHERE u.userid = :subjectid";
 
         $contextlist->add_from_sql($sql, ['ownerid' => $userid, 'subjectid' => $userid]);
 
@@ -139,21 +143,19 @@ class provider implements
      */
     public static function get_users_in_context(userlist $userlist): void {
         $context = $userlist->get_context();
-        $contextsql = self::privacy_context_sql();
+        [$ownersql, $ownerparams] = self::context_filter([(int) $context->id], 'owner');
+        [$subjectsql, $subjectparams] = self::context_filter([(int) $context->id], 'subject');
 
         $sql = "SELECT r.userid
                   FROM {report_ai_analysis_reports} r
-                 WHERE {$contextsql} = :ownercontext
+                 WHERE {$ownersql}
                  UNION
                 SELECT u.userid
                   FROM {report_ai_analysis_users} u
                   JOIN {report_ai_analysis_reports} r ON r.id = u.reportid
-                 WHERE {$contextsql} = :subjectcontext";
+                 WHERE {$subjectsql}";
 
-        $userlist->add_from_sql('userid', $sql, [
-            'ownercontext' => $context->id,
-            'subjectcontext' => $context->id,
-        ]);
+        $userlist->add_from_sql('userid', $sql, $ownerparams + $subjectparams);
     }
 
     /**
@@ -169,7 +171,7 @@ class provider implements
         }
 
         $user = $contextlist->get_user();
-        [$contextsql, $contextparams] = $DB->get_in_or_equal($contextlist->get_contextids(), SQL_PARAMS_NAMED, 'ctx');
+        [$contextsql, $contextparams] = self::context_filter(array_map('intval', $contextlist->get_contextids()), 'ctx');
         $privacycontext = self::privacy_context_sql();
 
         // Never select the parent's combined result, raw data, scope or diagnostic text for an export.
@@ -182,7 +184,7 @@ class provider implements
                          WHERE subjects.reportid = r.id) AS subjectcount
                   FROM {report_ai_analysis_reports} r
              LEFT JOIN {report_ai_analysis_users} u ON u.reportid = r.id AND u.userid = :subjectid
-                 WHERE {$privacycontext} {$contextsql}
+                 WHERE {$contextsql}
                    AND (r.userid = :ownerid OR u.id IS NOT NULL)
               ORDER BY r.timecreated ASC, r.id ASC";
 
@@ -244,9 +246,8 @@ class provider implements
     public static function delete_data_for_all_users_in_context(context $context): void {
         global $DB;
 
-        $privacycontext = self::privacy_context_sql();
-        $reportids = $DB->get_fieldset_sql("SELECT r.id FROM {report_ai_analysis_reports} r
-            WHERE {$privacycontext} = :contextid", ['contextid' => $context->id]);
+        [$contextsql, $contextparams] = self::context_filter([(int) $context->id], 'ctx');
+        $reportids = $DB->get_fieldset_sql("SELECT r.id FROM {report_ai_analysis_reports} r WHERE {$contextsql}", $contextparams);
         foreach ($reportids as $reportid) {
             report_manager::delete_for_privacy((int) $reportid);
         }
@@ -286,22 +287,48 @@ class provider implements
             return;
         }
 
-        [$contextsql, $contextparams] = $DB->get_in_or_equal($contextids, SQL_PARAMS_NAMED, 'ctx');
+        [$ownercontextsql, $ownercontextparams] = self::context_filter($contextids, 'ownerctx');
+        [$subjectcontextsql, $subjectcontextparams] = self::context_filter($contextids, 'subjectctx');
         [$ownersql, $ownerparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'owner');
         [$subjectsql, $subjectparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'subject');
-        $privacycontext = self::privacy_context_sql();
         $sql = "SELECT r.id
                   FROM {report_ai_analysis_reports} r
-             WHERE {$privacycontext} {$contextsql}
-                   AND (r.userid {$ownersql}
-                        OR EXISTS (SELECT 1
-                                     FROM {report_ai_analysis_users} u
-                                    WHERE u.reportid = r.id AND u.userid {$subjectsql}))";
-        $reportids = $DB->get_fieldset_sql($sql, $contextparams + $ownerparams + $subjectparams);
+                 WHERE {$ownercontextsql} AND r.userid {$ownersql}
+                 UNION
+                SELECT r.id
+                  FROM {report_ai_analysis_users} u
+                  JOIN {report_ai_analysis_reports} r ON r.id = u.reportid
+                 WHERE {$subjectcontextsql} AND u.userid {$subjectsql}";
+        $reportids = $DB->get_fieldset_sql(
+            $sql,
+            $ownercontextparams + $ownerparams + $subjectcontextparams + $subjectparams
+        );
 
         foreach ($reportids as $reportid) {
             report_manager::delete_for_privacy((int) $reportid);
         }
+    }
+
+    /**
+     * Restrict reports of alias r to approved privacy contexts, using the context index where possible.
+     *
+     * Only the system context collects orphans, so every other approved context also filters on r.contextid.
+     *
+     * @param int[] $contextids Approved context IDs
+     * @param string $prefix Unique parameter prefix
+     * @return array SQL condition and its named parameters
+     */
+    private static function context_filter(array $contextids, string $prefix): array {
+        global $DB;
+
+        [$insql, $params] = $DB->get_in_or_equal($contextids, SQL_PARAMS_NAMED, $prefix);
+        $sql = self::privacy_context_sql() . " {$insql}";
+        if (!in_array((int) \context_system::instance()->id, array_map('intval', $contextids), true)) {
+            [$indexsql, $indexparams] = $DB->get_in_or_equal($contextids, SQL_PARAMS_NAMED, $prefix . 'idx');
+            $sql .= " AND r.contextid {$indexsql}";
+            $params += $indexparams;
+        }
+        return [$sql, $params];
     }
 
     /**
