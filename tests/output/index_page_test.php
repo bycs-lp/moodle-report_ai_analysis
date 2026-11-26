@@ -126,7 +126,6 @@ final class index_page_test extends \advanced_testcase {
         // Visibility, pagination and owner row actions all respect the course and sharing boundary.
         $this->prepare_test();
         $report = $this->create_report('Owned report marker', (int) $this->owner->id, 'pending');
-        $this->create_report('Foreign report marker', (int) $this->other->id);
         $othercourse = $this->getDataGenerator()->create_course();
         /** @var \report_ai_analysis_generator $generator */
         $generator = $this->getDataGenerator()->get_plugin_generator('report_ai_analysis');
@@ -138,6 +137,8 @@ final class index_page_test extends \advanced_testcase {
         for ($index = 0; $index < 26; $index++) {
             $this->create_report('Foreign page marker ' . $index, (int) $this->other->id);
         }
+        // Created last, so the id tiebreaker of equal creation times lists it on the first page.
+        $this->create_report('Foreign report marker', (int) $this->other->id);
 
         // Private listing shows only the owner's report; foreign and out-of-course rows stay hidden.
         $data = (new index_page((int) $this->course->id))->export_for_template($OUTPUT);

@@ -130,6 +130,17 @@ class reports_table extends table_sql {
     }
 
     /**
+     * Append a unique tiebreaker so pagination is stable for equal sort values.
+     *
+     * @return string SQL ORDER BY fragment
+     */
+    #[\Override]
+    public function get_sql_sort() {
+        $sort = parent::get_sql_sort();
+        return $sort ? $sort . ', r.id DESC' : 'r.id DESC';
+    }
+
+    /**
      * Format title column.
      *
      * @param \stdClass $row Table row
