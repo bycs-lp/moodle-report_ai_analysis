@@ -34,7 +34,7 @@ require_login();
 // Get parameters.
 $id = required_param('id', PARAM_INT);
 $format = required_param('format', PARAM_ALPHA);
-if (!in_array($format, ['json', 'html'], true)) {
+if (!array_key_exists($format, report_exporter::FORMATS)) {
     throw new moodle_exception('invalidformat', 'report_ai_analysis');
 }
 
@@ -55,7 +55,7 @@ $PAGE->set_context($context);
 $PAGE->set_url('/report/ai_analysis/export.php', ['id' => $id, 'format' => $format]);
 
 $exporter = new report_exporter($report, $context);
-$content = $format === 'json' ? $exporter->get_json() : $exporter->get_html($PAGE->get_renderer('report_ai_analysis'));
+$content = $exporter->export($format, $PAGE->get_renderer('report_ai_analysis'));
 \report_ai_analysis\event\report_exported::create([
     'context' => $context,
     'objectid' => $report->id,
@@ -63,5 +63,4 @@ $content = $format === 'json' ? $exporter->get_json() : $exporter->get_html($PAG
 ])->trigger();
 $timestamp = userdate(\core\di::get(\core\clock::class)->time(), '%Y-%m-%d_%H-%M-%S');
 $filename = clean_filename($report->title . '_' . $timestamp . '.' . $format);
-$mimetype = $format === 'json' ? 'application/json' : 'text/html';
-send_file($content, $filename, 0, 0, true, true, $mimetype);
+send_file($content, $filename, 0, 0, true, true, report_exporter::FORMATS[$format]);

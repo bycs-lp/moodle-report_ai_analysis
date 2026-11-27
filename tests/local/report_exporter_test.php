@@ -87,6 +87,21 @@ final class report_exporter_test extends \advanced_testcase {
     }
 
     /**
+     * Every listed download format is produced by export(); other formats are refused.
+     */
+    public function test_export_dispatches_listed_formats(): void {
+        global $OUTPUT;
+
+        $this->prepare_test();
+        $exporter = new report_exporter($this->create_report(['status' => 'completed']), $this->context);
+        $this->assertSame($exporter->get_json(), $exporter->export('json', $OUTPUT));
+        $this->assertStringContainsString('A safe result.', $exporter->export('html', $OUTPUT));
+        $this->assertSame(['json', 'html'], array_keys(report_exporter::FORMATS));
+        $this->expectException(\moodle_exception::class);
+        $exporter->export('xml', $OUTPUT);
+    }
+
+    /**
      * Safe localized presentation, stored-format fidelity, debug gating and access guards for exports.
      */
     public function test_export_presentation_formatting_gates_and_guards(): void {

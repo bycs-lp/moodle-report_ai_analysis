@@ -30,6 +30,12 @@ use report_ai_analysis\scope_builder;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 final class report_exporter {
+    /** @var string[] MIME types of the download formats, keyed by format name. */
+    public const FORMATS = [
+        'json' => 'application/json',
+        'html' => 'text/html',
+    ];
+
     /** @var \stdClass Report being presented. */
     private \stdClass $report;
 
@@ -276,6 +282,21 @@ final class report_exporter {
             'rawdata' => $export['raw_data'] ?? null,
             'canexport' => self::can_export($this->report),
         ];
+    }
+
+    /**
+     * Produce a download in one of the supported formats.
+     *
+     * @param string $format Key of self::FORMATS
+     * @param \renderer_base $output Renderer for document formats
+     * @return string File content
+     */
+    public function export(string $format, \renderer_base $output): string {
+        return match ($format) {
+            'json' => $this->get_json(),
+            'html' => $this->get_html($output),
+            default => throw new \moodle_exception('invalidformat', 'report_ai_analysis'),
+        };
     }
 
     /**
