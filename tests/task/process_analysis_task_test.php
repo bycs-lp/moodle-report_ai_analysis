@@ -1428,6 +1428,8 @@ final class process_analysis_task_test extends \advanced_testcase {
         $kept = array_filter($this->subjects($s), static fn(stdClass $subject): bool => $subject->ai_result !== null);
         $this->assertCount(1, $kept);
         $this->assertStringContainsString('PARTIAL RESULT', reset($kept)->ai_result);
+        $this->assertSame(12, (int) $this->report($s)->token_usage);
+        $this->assertSame('fixture-model', $this->report($s)->ai_model_name);
         $this->assert_logs($s, true);
         $next = $this->queued($s)[0];
         task_manager::delete_adhoc_task($next->get_id());
@@ -1442,6 +1444,9 @@ final class process_analysis_task_test extends \advanced_testcase {
         $this->assertSame(1, (int) $this->report($s)->retry_count);
         $this->assertStringContainsString('PARTIAL RESULT', $this->report($s)->ai_result);
         $this->assertStringContainsString('Result 1', $this->report($s)->ai_result);
+        // Usage covers the kept result of the first attempt and the new one.
+        $this->assertSame(24, (int) $this->report($s)->token_usage);
+        $this->assertSame('fixture-model', $this->report($s)->ai_model_name);
         $this->assertNull($this->report($s)->error_code);
         foreach ($this->subjects($s) as $subject) {
             $this->assertNotNull($subject->ai_result);
@@ -2469,10 +2474,15 @@ final class process_analysis_task_test extends \advanced_testcase {
      */
     private function assert_copies_cleared(stdClass $s, bool $keepresults = false): void {
         $report = $this->report($s);
-        foreach (['ai_result', 'raw_data', 'ai_model_name', 'token_usage'] as $field) {
+        foreach (['ai_result', 'raw_data'] as $field) {
             $this->assertNull($report->{$field}, $field);
         }
-        $this->assertSame(0, (int) $report->execution_time);
+        if (!$keepresults) {
+            // Usage of kept results stays with them for the retry.
+            $this->assertNull($report->ai_model_name);
+            $this->assertNull($report->token_usage);
+            $this->assertSame(0, (int) $report->execution_time);
+        }
         foreach ($this->subjects($s) as $subject) {
             $this->assertNull($subject->source_data);
             if (!$keepresults) {

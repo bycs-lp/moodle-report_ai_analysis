@@ -77,6 +77,9 @@ class process_analysis_task extends adhoc_task {
     /** @var array Participants in scope per source context ID, reused between the per-author snapshot checks. */
     private array $participants = [];
 
+    /** @var float Start of this attempt, so retried runs report their total execution time. */
+    private float $starttime = 0.0;
+
     /**
      * Get task name.
      *
@@ -121,6 +124,7 @@ class process_analysis_task extends adhoc_task {
         $logids = [];
         $logcontextid = 0;
         $starttime = microtime(true);
+        $this->starttime = $starttime;
         try {
             $existing = $DB->get_record('report_ai_analysis_reports', ['id' => $reportid], 'id,contextid,runversion');
             $logcontextid = (int) ($existing->contextid ?? $data->contextid ?? 0);
@@ -207,13 +211,15 @@ class process_analysis_task extends adhoc_task {
                     $logids[$logid] = $logid;
                 }
                 $results[$userid] = $this->get_response_html($response, context::instance_by_id($run->contextid));
-                $models[] = core_text::substr($response->get_modelinfo(), 0, 100);
-                $tokens += max(0, (int) $response->get_usage()->value);
+                $model = core_text::substr($response->get_modelinfo(), 0, 100);
+                $usage = max(0, (int) $response->get_usage()->value);
+                $models[] = $model;
+                $tokens += $usage;
                 // Response data is now captured locally. The actor's manager export must never retain pupil data.
                 $this->anonymize_responses($logcontextid, $reportid, $logids);
                 $logids = [];
                 if ($individual) {
-                    $this->store_individual_result($run, (int) $userid, $results[$userid]);
+                    $this->store_individual_result($run, (int) $userid, $results[$userid], $usage, $model);
                 }
             }
 
@@ -254,9 +260,10 @@ class process_analysis_task extends adhoc_task {
                     'status' => 'completed',
                     'ai_result' => $html,
                     'resultformat' => FORMAT_HTML,
-                    'ai_model_name' => core_text::substr(implode(', ', array_unique($models)), 0, 100),
-                    'token_usage' => $tokens,
-                    'execution_time' => (int) ceil(max(0, microtime(true) - $starttime)),
+                    // Individual usage was accumulated per result, including results kept from earlier attempts.
+                    'ai_model_name' => $individual ? $report->ai_model_name : self::merge_models(null, $models),
+                    'token_usage' => $individual ? (int) $report->token_usage : $tokens,
+                    'execution_time' => (int) $report->execution_time + (int) ceil(max(0, microtime(true) - $starttime)),
                     'timecompleted' => $now,
                     'timemodified' => $now,
                 ]);
@@ -783,34 +790,56 @@ class process_analysis_task extends adhoc_task {
      * @param stdClass $run Expected generation
      * @param int $userid Author of the analysed contributions
      * @param string $result Cleaned result HTML
+     * @param int $tokens Tokens used for this result
+     * @param string $model Model that produced this result
      */
-    private function store_individual_result(stdClass $run, int $userid, string $result): void {
-        $this->transition($run, function (stdClass $report) use ($userid, $result): void {
+    private function store_individual_result(stdClass $run, int $userid, string $result, int $tokens, string $model): void {
+        $this->transition($run, function (stdClass $report) use ($userid, $result, $tokens, $model): void {
             global $DB;
 
             $DB->set_field('report_ai_analysis_users', 'ai_result', $result, ['reportid' => $report->id, 'userid' => $userid]);
+            $DB->update_record('report_ai_analysis_reports', (object) [
+                'id' => $report->id,
+                'token_usage' => (int) $report->token_usage + $tokens,
+                'ai_model_name' => self::merge_models($report->ai_model_name, [$model]),
+            ]);
         });
+    }
+
+    /**
+     * Combine distinct model names into the bounded report field.
+     *
+     * @param string|null $existing Comma-separated models already stored for this generation
+     * @param string[] $models Models of new responses
+     * @return string Distinct model names, at most 100 characters
+     */
+    private static function merge_models(?string $existing, array $models): string {
+        $all = array_merge($existing === null || $existing === '' ? [] : explode(', ', $existing), $models);
+        return core_text::substr(implode(', ', array_unique($all)), 0, 100);
     }
 
     /**
      * Clear attempt-local copies without removing privacy discovery or mutating a loaded report object.
      *
      * @param int $reportid Report protected by its lock and transaction
-     * @param bool $keepresults Whether finished individual results of this generation are kept for a retry
+     * @param bool $keepresults Whether finished individual results and their usage are kept for a retry
      */
     private function clear_attempt_data(int $reportid, bool $keepresults = false): void {
         global $DB;
 
-        $DB->update_record('report_ai_analysis_reports', (object) [
+        $update = (object) [
             'id' => $reportid,
             'ai_result' => null,
             'raw_data' => null,
-            'ai_model_name' => null,
-            'token_usage' => null,
-            'execution_time' => 0,
             'timecompleted' => null,
             'resultformat' => FORMAT_HTML,
-        ]);
+        ];
+        if (!$keepresults) {
+            $update->ai_model_name = null;
+            $update->token_usage = null;
+            $update->execution_time = 0;
+        }
+        $DB->update_record('report_ai_analysis_reports', $update);
         $DB->set_field('report_ai_analysis_users', 'source_data', null, ['reportid' => $reportid]);
         if (!$keepresults) {
             $DB->set_field('report_ai_analysis_users', 'ai_result', null, ['reportid' => $reportid]);
@@ -929,6 +958,7 @@ class process_analysis_task extends adhoc_task {
         ];
         if ($retry) {
             $update->retry_count = (int) $report->retry_count + 1;
+            $update->execution_time = (int) $report->execution_time + (int) ceil(max(0, microtime(true) - $this->starttime));
         }
         $DB->update_record('report_ai_analysis_reports', $update);
         if ($retry) {
