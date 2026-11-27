@@ -17,6 +17,7 @@
 namespace report_ai_analysis\local;
 
 use core\context;
+use core\di;
 use core_user;
 use stdClass;
 
@@ -90,7 +91,7 @@ class report_access {
             return false;
         }
         return (int) $report->userid === $userid ||
-            (bool) get_config('report_ai_analysis', 'share_reports_in_course') ||
+            di::get(config::class)->shares_reports_in_course() ||
             has_capability('report/ai_analysis:viewall', $context, $userid);
     }
 

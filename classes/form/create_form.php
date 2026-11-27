@@ -26,6 +26,7 @@
 namespace report_ai_analysis\form;
 
 use core\di;
+use report_ai_analysis\local\config;
 use report_ai_analysis\local\provider\provider_factory;
 use report_ai_analysis\output\ai_availability;
 use report_ai_analysis\scope_builder;
@@ -354,7 +355,7 @@ class create_form extends \moodleform {
         }
         if (!$errors && ($data['analysis_mode'] ?? '') === scope_builder::ANALYSIS_MODE_INDIVIDUAL) {
             // Each participant causes a request; reject oversized selections before any quota is used.
-            $maximum = scope_builder::get_max_individual_subjects();
+            $maximum = di::get(config::class)->get_max_individual_subjects();
             if (count($this->get_scope((object) $data)->get_participants_in_scope()) > $maximum) {
                 $field = empty($data['all_participants']) ? 'participants' : 'analysis_mode';
                 $errors[$field] = get_string('error_too_many_subjects_form', 'report_ai_analysis', $maximum);

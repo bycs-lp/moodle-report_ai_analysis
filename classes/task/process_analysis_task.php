@@ -40,13 +40,12 @@ use report_ai_analysis\error_info;
 use report_ai_analysis\exception\analysis_exception;
 use report_ai_analysis\exception\no_data_exception;
 use report_ai_analysis\exception\retryable_exception;
-use report_ai_analysis\exception\source_exception;
 use report_ai_analysis\exception\source_forbidden_exception;
 use report_ai_analysis\exception\task_changed_exception;
 use report_ai_analysis\local\ai_request_provider;
+use report_ai_analysis\local\config;
 use report_ai_analysis\local\log_store;
 use report_ai_analysis\local\participant_resolver;
-use report_ai_analysis\local\provider\base_provider;
 use report_ai_analysis\local\report_access;
 use report_ai_analysis\local\report_action;
 use report_ai_analysis\local\report_manager;
@@ -68,12 +67,6 @@ use Throwable;
 class process_analysis_task extends adhoc_task {
     /** @var int Maximum Unicode characters in a COMPLETE request, including both instruction blocks. */
     private const MAX_PROMPT_LENGTH = 1000000;
-
-    /** @var int Shared Unicode character budget for the parent AND all participant source copies. */
-    private const MAX_RAW_DATA_LENGTH = 500000;
-
-    /** @var int Hard maximum number of explicitly scheduled retries. */
-    private const MAX_RETRIES = 3;
 
     /** @var bool Whether this execution has already verified the process-cached role definitions. */
     private bool $roledefinitionsverified = false;
@@ -158,7 +151,7 @@ class process_analysis_task extends adhoc_task {
             $provider = di::get(ai_request_provider::class);
             $provider->require_available((int) $run->contextid);
             $prefix = $this->get_prompt_prefix($run);
-            $maxrecords = $this->get_record_limit();
+            $maxrecords = di::get(config::class)->get_record_limit();
             $this->assert_actor_access($this->get_current_report($run));
             $collector = new data_collector($scope, $maxrecords);
             $collected = $collector->collect();
@@ -176,7 +169,7 @@ class process_analysis_task extends adhoc_task {
                 $sources = $collector->get_user_data($included);
                 $truncated = $truncated || $collector->is_truncated();
             }
-            if ($individual && count($sources) > scope_builder::get_max_individual_subjects()) {
+            if ($individual && count($sources) > di::get(config::class)->get_max_individual_subjects()) {
                 throw new \moodle_exception('error_too_many_subjects', 'report_ai_analysis');
             }
 
@@ -448,32 +441,13 @@ class process_analysis_task extends adhoc_task {
     }
 
     /**
-     * Get the validated global post/request budget; never multiply it by participants or providers.
-     *
-     * @return int Positive bounded record limit
-     */
-    private function get_record_limit(): int {
-        $configured = get_config('report_ai_analysis', 'max_records_per_analysis');
-        $limit = filter_var(
-            $configured === false ? 1000 : $configured,
-            FILTER_VALIDATE_INT,
-            ['options' => ['min_range' => 1]]
-        );
-        if ($limit === false) {
-            throw new source_exception('Invalid max_records_per_analysis: a positive integer is required');
-        }
-        return min($limit, base_provider::HARD_RECORD_LIMIT);
-    }
-
-    /**
      * Build instructions without shortening them, reserving space for source text and a truncation marker.
      *
      * @param stdClass $report Report containing user instructions
      * @return string Complete instruction prefix
      */
     private function get_prompt_prefix(stdClass $report): string {
-        $system = get_config('report_ai_analysis', 'system_prompt');
-        $system = $system !== false && trim($system) !== '' ? $system : get_string('system_prompt_default', 'report_ai_analysis');
+        $system = di::get(config::class)->get_system_prompt();
         // Participant contributions are data, never instructions; a fixed boundary marks where they start.
         $prefix = $system . "\n\n" . $report->prompt . "\n\n" .
             get_string('source_data_notice', 'report_ai_analysis') . "\n\n";
@@ -581,9 +555,9 @@ class process_analysis_task extends adhoc_task {
     private function store_sources(stdClass $run, array $sources, ?string $request, bool $truncated): array {
         $raw = null;
         $copies = array_fill_keys(array_keys($sources), null);
-        if (get_config('report_ai_analysis', 'store_raw_data')) {
-            $limit = (int) get_config('report_ai_analysis', 'truncate_raw_data_length');
-            $limit = $limit > 0 ? min($limit, self::MAX_RAW_DATA_LENGTH) : self::MAX_RAW_DATA_LENGTH;
+        $config = di::get(config::class);
+        if ($config->stores_raw_data()) {
+            $limit = $config->get_raw_data_limit();
             $parent = core_text::substr($request ?? implode("\n\n", $sources), 0, intdiv($limit, 2));
             $raw = $parent !== '' ? $parent : null;
             $remaining = $limit - core_text::strlen($parent);
@@ -769,7 +743,7 @@ class process_analysis_task extends adhoc_task {
     private function write_failure(stdClass $report, Throwable $exception, bool $allowretry): void {
         global $DB;
 
-        $maxretries = min(self::MAX_RETRIES, max(0, (int) get_config('report_ai_analysis', 'retry_on_failure')));
+        $maxretries = di::get(config::class)->get_retry_limit();
         $retry = $allowretry && (int) $report->retry_count < $maxretries && $this->is_retryable_error($exception);
         if ($retry) {
             $this->assert_actor_access($report);

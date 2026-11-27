@@ -67,7 +67,7 @@ final class report_exporter {
      * @return string Safe HTML
      */
     public function format_prompt(): string {
-        $format = get_config('report_ai_analysis', 'enable_markdown_conversion') ? FORMAT_MARKDOWN : FORMAT_PLAIN;
+        $format = di::get(config::class)->renders_markdown() ? FORMAT_MARKDOWN : FORMAT_PLAIN;
         return format_text($this->report->prompt, $format, [
             'context' => $this->context,
             'clean' => true,
@@ -89,7 +89,7 @@ final class report_exporter {
         }
         $options = ['context' => $this->context, 'clean' => true, 'trusted' => false];
 
-        if (!get_config('report_ai_analysis', 'enable_markdown_conversion')) {
+        if (!di::get(config::class)->renders_markdown()) {
             if ($format === FORMAT_HTML) {
                 // Clean before converting so hidden active content cannot become visible text.
                 $text = html_to_text(format_text($text, FORMAT_HTML, $options + ['filter' => false]), 0, false);

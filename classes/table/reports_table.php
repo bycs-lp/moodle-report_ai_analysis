@@ -25,6 +25,8 @@
 
 namespace report_ai_analysis\table;
 
+use core\di;
+use report_ai_analysis\local\config;
 use report_ai_analysis\local\report_status;
 use table_sql;
 use moodle_url;
@@ -123,7 +125,7 @@ class reports_table extends table_sql {
             $where .= ' AND 1 = 0';
         } else if (
             !has_capability('report/ai_analysis:viewall', $this->context) &&
-            !get_config('report_ai_analysis', 'share_reports_in_course')
+            !di::get(config::class)->shares_reports_in_course()
         ) {
             $where .= ' AND r.userid = :userid';
             $params['userid'] = $USER->id;

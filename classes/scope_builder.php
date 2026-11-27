@@ -47,9 +47,6 @@ class scope_builder {
      */
     public const ANALYSIS_MODE_AGGREGATED = 'aggregated';
 
-    /** @var int Default maximum number of participants analysed individually in one report. */
-    public const DEFAULT_MAX_INDIVIDUAL_SUBJECTS = 50;
-
     /** @var int The course ID. */
     private int $courseid;
 
@@ -343,16 +340,6 @@ class scope_builder {
         $cache->set($cachekey, $names);
 
         return $names;
-    }
-
-    /**
-     * Get the configured maximum number of participants analysed individually in one report.
-     *
-     * @return int Positive participant limit
-     */
-    public static function get_max_individual_subjects(): int {
-        $limit = (int) get_config('report_ai_analysis', 'max_individual_subjects');
-        return $limit > 0 ? $limit : self::DEFAULT_MAX_INDIVIDUAL_SUBJECTS;
     }
 
     /**
