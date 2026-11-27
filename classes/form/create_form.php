@@ -37,8 +37,7 @@ require_once($CFG->libdir . '/formslib.php');
 /**
  * Form for creating new AI analysis reports.
  *
- * Refactored to receive template_manager via customdata for better testability
- * and Dependency Injection support.
+ * Custom data: 'id' (course ID), optional 'reportid', 'availability' and 'templatemanager'.
  *
  * @copyright  2025 ISB Bayern
  * @author     Dr. Peter Mayer

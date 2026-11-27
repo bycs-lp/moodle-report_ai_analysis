@@ -32,8 +32,7 @@ use moodle_database;
 /**
  * Manager class for prompt templates.
  *
- * Refactored from static methods to instance methods for better testability
- * and Dependency Injection (DI) support.
+ * Templates are site-wide prompts which teachers can insert into the analysis form.
  *
  * @package    report_ai_analysis
  * @copyright  2025 ISB Bayern

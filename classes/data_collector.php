@@ -14,15 +14,6 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
-/**
- * Data collector for AI conversation and discussion data.
- *
- * @package    report_ai_analysis
- * @copyright  2026 ISB Bayern
- * @author     Dr. Peter Mayer
- * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- */
-
 namespace report_ai_analysis;
 
 use core\di;
@@ -34,11 +25,15 @@ use report_ai_analysis\local\provider\base_provider;
 use report_ai_analysis\local\provider\provider_factory;
 
 /**
- * Collects conversation data using provider pattern.
+ * Collects the data of all selected sources through their providers within one shared record budget.
  *
- * Refactored to use Dependency Injection (DI) for better testability.
- * The provider_factory is now injected via constructor instead of being
- * called statically.
+ * The collector also remembers which provider produced which data, so formatting, attribution and
+ * validation use the same implementation even if plugin availability changes during a run.
+ *
+ * @package    report_ai_analysis
+ * @copyright  2026, ISB Bayern
+ * @author     Dr. Peter Mayer
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class data_collector {
     /** @var int Maximum characters in formatted source data, excluding the caller's instructions. */

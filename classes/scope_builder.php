@@ -14,15 +14,6 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
-/**
- * Scope builder for AI analysis reports.
- *
- * @package    report_ai_analysis
- * @copyright  2026 ISB Bayern
- * @author     Dr. Peter Mayer
- * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- */
-
 namespace report_ai_analysis;
 
 use cache;
@@ -32,10 +23,15 @@ use moodle_database;
 use report_ai_analysis\exception\source_forbidden_exception;
 
 /**
- * Builds scope definitions for AI analysis.
+ * Selection of a report: course, analysis mode and filters for sources, participants, roles, groups and time.
  *
- * Refactored to use MUC (Moodle Universal Cache) instead of static array caches
- * for better testability and proper cache lifecycle management.
+ * The scope is stored as JSON in report_ai_analysis_reports.scope_details and resolved against the
+ * current permissions of the acting user whenever data is collected.
+ *
+ * @package    report_ai_analysis
+ * @copyright  2026, ISB Bayern
+ * @author     Dr. Peter Mayer
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class scope_builder {
     /**
