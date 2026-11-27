@@ -197,6 +197,24 @@ class scope_builder {
     }
 
     /**
+     * Get the explicitly selected participants.
+     *
+     * @return int[]|null Selected user IDs, or null when all permitted participants are selected
+     */
+    public function get_selected_participants(): ?array {
+        return $this->scope->filters->participants ?? null;
+    }
+
+    /**
+     * Get the selected roles which restrict the participants.
+     *
+     * @return int[] Role IDs, empty when roles do not restrict the participants
+     */
+    public function get_selected_roles(): array {
+        return $this->scope->filters->roles ?? [];
+    }
+
+    /**
      * Get sources in scope.
      *
      * @return array Array of source identifiers (e.g., ['cm_123']).
@@ -225,7 +243,7 @@ class scope_builder {
      * @return object Scope object.
      * @throws \coding_exception If JSON is invalid.
      */
-    public static function parse(string $json): object {
+    private static function parse(string $json): object {
         $scope = json_decode($json);
 
         if (json_last_error() !== JSON_ERROR_NONE || !($scope instanceof \stdClass)) {
@@ -242,12 +260,13 @@ class scope_builder {
      * Authorisation is deliberately resolved later for the executing user, not restored from JSON.
      *
      * @param string $json Persisted scope definition.
+     * @param int|null $courseid Course of the report, used when a legacy scope does not store its course
      * @return self Rebuilt scope.
      * @throws \coding_exception If the persisted definition is invalid.
      */
-    public static function from_json(string $json): self {
+    public static function from_json(string $json, ?int $courseid = null): self {
         $scope = self::parse($json);
-        $courseids = self::normalise_ids([$scope->courseid ?? 0]);
+        $courseids = self::normalise_ids([$scope->courseid ?? $courseid ?? 0]);
         $builder = new self($courseids[0]);
         $builder->set_analysis_mode($scope->analysis_mode ?? self::ANALYSIS_MODE_AGGREGATED);
         $filters = property_exists($scope, 'filters') ? $scope->filters : new \stdClass();

@@ -428,18 +428,19 @@ class create_form extends \moodleform {
         if (empty($report->scope_details)) {
             return $data;
         }
-        $scope = scope_builder::parse($report->scope_details);
-        $filters = $scope->filters ?? new \stdClass();
-        $data->analysis_mode = $scope->analysis_mode ?? scope_builder::ANALYSIS_MODE_AGGREGATED;
-        $data->sources = $filters->sources ?? [];
-        $data->roleids = $filters->roles ?? [];
-        $data->groups = $filters->groups ?? [];
-        if (isset($filters->participants) || isset($filters->students)) {
-            $data->participants = $filters->participants ?? $filters->students;
+        $context = \core\context::instance_by_id($report->contextid, IGNORE_MISSING);
+        $scope = scope_builder::from_json($report->scope_details, $context ? (int) $context->instanceid : null);
+        $data->analysis_mode = $scope->get_analysis_mode();
+        $data->sources = $scope->get_sources_in_scope();
+        $data->roleids = $scope->get_selected_roles();
+        $data->groups = $scope->get_groups_in_scope();
+        if ($scope->get_selected_participants() !== null) {
+            $data->participants = $scope->get_selected_participants();
             $data->all_participants = 0;
         }
-        $data->timestart = (int) ($filters->timerange->start ?? 0);
-        $data->timeend = (int) ($filters->timerange->end ?? 0);
+        $timerange = $scope->get_timerange_in_scope();
+        $data->timestart = (int) ($timerange->start ?? 0);
+        $data->timeend = (int) ($timerange->end ?? 0);
         return $data;
     }
 

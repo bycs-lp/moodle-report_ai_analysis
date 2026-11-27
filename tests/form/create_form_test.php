@@ -155,6 +155,7 @@ final class create_form_test extends \advanced_testcase {
             $this->assertSame([], $form->validation($input, []));
             $scope = $form->get_scope((object) $input);
             $defaults = create_form::get_initial_data((object) [
+                'contextid' => \core\context\course::instance($this->course->id)->id,
                 'title' => $input['title'],
                 'prompt' => $input['prompt'],
                 'scope_details' => $scope->build(),
@@ -214,6 +215,7 @@ final class create_form_test extends \advanced_testcase {
         );
         $scope = $form->get_scope((object) ['all_participants' => 1, 'roleids' => [$emptyrole]]);
         $defaults = create_form::get_initial_data((object) [
+            'contextid' => \core\context\course::instance($this->course->id)->id,
             'title' => 'Role filter',
             'prompt' => 'Analyze this discussion.',
             'scope_details' => $scope->build(),
@@ -241,6 +243,7 @@ final class create_form_test extends \advanced_testcase {
         ];
         $scope = $form->get_scope($combined);
         $defaults = create_form::get_initial_data((object) [
+            'contextid' => \core\context\course::instance($this->course->id)->id,
             'title' => $combined->title,
             'prompt' => $combined->prompt,
             'scope_details' => $scope->build(),
@@ -282,6 +285,7 @@ final class create_form_test extends \advanced_testcase {
 
         // Legacy participant/role fields load into the current form rather than disappearing.
         $legacy = create_form::get_initial_data((object) [
+            'contextid' => \core\context\course::instance($this->course->id)->id,
             'title' => 'Legacy report',
             'prompt' => 'Analyze this discussion.',
             'scope_details' => json_encode(['filters' => ['students' => [17], 'roles' => [5]]]),

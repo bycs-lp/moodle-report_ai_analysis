@@ -179,7 +179,7 @@ final class report_exporter {
         if ($this->can_view_participant_data() || empty($this->report->scope_details)) {
             return false;
         }
-        $mode = scope_builder::parse($this->report->scope_details)->analysis_mode ?? null;
+        $mode = scope_builder::from_json($this->report->scope_details, (int) $this->context->instanceid)->get_analysis_mode();
         return $mode === scope_builder::ANALYSIS_MODE_INDIVIDUAL;
     }
 
@@ -194,25 +194,17 @@ final class report_exporter {
         if (empty($this->report->scope_details)) {
             return [];
         }
-        $scope = scope_builder::parse($this->report->scope_details);
-        $items = [];
-        if (isset($scope->analysis_mode)) {
-            $mode = in_array($scope->analysis_mode, [
-                scope_builder::ANALYSIS_MODE_AGGREGATED,
-                scope_builder::ANALYSIS_MODE_INDIVIDUAL,
-            ], true) ? 'analysis_mode_' . $scope->analysis_mode : 'unknown';
-            $items[] = [
-                'label' => get_string('analysis_mode', 'report_ai_analysis'),
-                'value' => get_string($mode, 'report_ai_analysis'),
-            ];
-        }
-        $filters = $scope->filters ?? new \stdClass();
-        foreach (['sources', 'groups'] as $filter) {
-            if (isset($filters->{$filter})) {
-                $items[] = ['label' => get_string($filter, 'report_ai_analysis'), 'value' => count($filters->{$filter})];
+        $scope = scope_builder::from_json($this->report->scope_details, (int) $this->context->instanceid);
+        $items = [[
+            'label' => get_string('analysis_mode', 'report_ai_analysis'),
+            'value' => get_string('analysis_mode_' . $scope->get_analysis_mode(), 'report_ai_analysis'),
+        ]];
+        foreach (['sources' => $scope->get_sources_in_scope(), 'groups' => $scope->get_groups_in_scope()] as $filter => $ids) {
+            if ($ids) {
+                $items[] = ['label' => get_string($filter, 'report_ai_analysis'), 'value' => count($ids)];
             }
         }
-        $participants = $filters->participants ?? $filters->students ?? null;
+        $participants = $scope->get_selected_participants();
         if ($participants !== null) {
             $value = count($participants);
             $label = 'participants';
@@ -224,17 +216,18 @@ final class report_exporter {
             }
             $items[] = ['label' => get_string($label, 'report_ai_analysis'), 'value' => $value];
         }
-        if (!empty($filters->roles)) {
+        if ($scope->get_selected_roles()) {
             $items[] = [
                 'label' => get_string('roles', 'report_ai_analysis'),
-                'value' => implode(', ', scope_builder::get_role_names($filters->roles)),
+                'value' => implode(', ', scope_builder::get_role_names($scope->get_selected_roles())),
             ];
         }
+        $timerange = $scope->get_timerange_in_scope();
         foreach (['start' => 'timestart', 'end' => 'timeend'] as $boundary => $label) {
-            if (!empty($filters->timerange->{$boundary})) {
+            if (!empty($timerange->{$boundary})) {
                 $items[] = [
                     'label' => get_string($label, 'report_ai_analysis'),
-                    'value' => userdate($filters->timerange->{$boundary}, get_string('strftimedatetimeshort', 'langconfig')),
+                    'value' => userdate($timerange->{$boundary}, get_string('strftimedatetimeshort', 'langconfig')),
                 ];
             }
         }

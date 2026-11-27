@@ -932,7 +932,7 @@ class behat_report_ai_analysis extends behat_base {
      * @param int $end Inclusive end, zero means open
      */
     public function timerange_is(string $title, int $start, int $end): void {
-        $scope = scope_builder::parse($this->get_report($title)->scope_details);
+        $scope = json_decode($this->get_report($title)->scope_details);
         $this->check(($scope->filters->timerange->start ?? 0) === $start, 'Start boundary changed');
         $this->check(($scope->filters->timerange->end ?? 0) === $end, 'End boundary changed');
     }

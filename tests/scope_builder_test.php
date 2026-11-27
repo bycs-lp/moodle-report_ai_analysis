@@ -191,7 +191,7 @@ final class scope_builder_test extends \advanced_testcase {
 
         // A valid range survives build/parse and an inverted range is rejected.
         $this->setAdminUser();
-        $stored = scope_builder::parse((new scope_builder($course->id))->with_sources(['cm_123'])
+        $stored = json_decode((new scope_builder($course->id))->with_sources(['cm_123'])
             ->filter_by_participants([10])->with_timerange(1000, 2000)->build());
         $this->assertSame(1000, (int)$stored->filters->timerange->start);
         $this->assertSame(2000, (int)$stored->filters->timerange->end);
@@ -215,13 +215,13 @@ final class scope_builder_test extends \advanced_testcase {
             'timecreated' => time(), 'timemodified' => time(),
         ];
         $reportid = $DB->insert_record('report_ai_analysis_reports', $record);
-        $persisted = scope_builder::parse($DB->get_record('report_ai_analysis_reports', ['id' => $reportid])->scope_details);
+        $persisted = json_decode($DB->get_record('report_ai_analysis_reports', ['id' => $reportid])->scope_details);
         $this->assertSame(1500, (int)$persisted->filters->timerange->start);
         $this->assertIsInt($persisted->filters->timerange->start);
 
         // Malformed JSON is rejected and structurally invalid shapes never become an unfiltered scope.
         try {
-            scope_builder::parse('invalid json{');
+            scope_builder::from_json('invalid json{');
             $this->fail('Invalid scope JSON was accepted');
         } catch (\coding_exception $exception) {
             $this->assertStringContainsString('Invalid scope JSON', $exception->getMessage());
@@ -246,7 +246,7 @@ final class scope_builder_test extends \advanced_testcase {
             'courseid' => $course->id, 'username' => 'Forged name', 'canviewall' => true,
             'filters' => ['students' => [], 'roleids' => [12], 'timerange' => ['start' => 1000]],
         ]);
-        $scope = scope_builder::parse(scope_builder::from_json($legacy)->build());
+        $scope = json_decode(scope_builder::from_json($legacy)->build());
         $this->assertSame([], $scope->filters->participants);
         $this->assertSame([12], $scope->filters->roles);
         $this->assertObjectNotHasProperty('username', $scope);

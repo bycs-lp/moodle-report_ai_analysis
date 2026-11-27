@@ -70,7 +70,7 @@ final class report_timerange_test extends advanced_testcase {
 
         // Verify storage.
         $saved = $DB->get_record('report_ai_analysis_reports', ['id' => $reportid]);
-        $scope = scope_builder::parse($saved->scope_details);
+        $scope = json_decode($saved->scope_details);
         $this->assertEquals($timestart, $scope->filters->timerange->start);
         $this->assertEquals($timeend, $scope->filters->timerange->end);
         $this->assertIsInt($scope->filters->timerange->start);
@@ -86,7 +86,7 @@ final class report_timerange_test extends advanced_testcase {
         $DB->update_record('report_ai_analysis_reports', $record);
 
         $updated = $DB->get_record('report_ai_analysis_reports', ['id' => $reportid]);
-        $updatedscope = scope_builder::parse($updated->scope_details);
+        $updatedscope = json_decode($updated->scope_details);
         $this->assertEquals($newtimestart, $updatedscope->filters->timerange->start);
 
         // Remove timerange.
@@ -95,7 +95,7 @@ final class report_timerange_test extends advanced_testcase {
         $DB->update_record('report_ai_analysis_reports', $record);
 
         $removed = $DB->get_record('report_ai_analysis_reports', ['id' => $reportid]);
-        $removedscope = scope_builder::parse($removed->scope_details);
+        $removedscope = json_decode($removed->scope_details);
         $this->assertEmpty($removedscope->filters->timerange ?? null);
     }
 
@@ -107,7 +107,7 @@ final class report_timerange_test extends advanced_testcase {
         $course = $this->getDataGenerator()->create_course();
 
         $scopebuilder = new scope_builder($course->id);
-        $scope = scope_builder::parse($scopebuilder->build());
+        $scope = json_decode($scopebuilder->build());
 
         $this->assertEmpty($scope->filters->timerange ?? null);
     }

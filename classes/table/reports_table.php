@@ -166,22 +166,16 @@ class reports_table extends table_sql {
             return '-';
         }
 
-        $scope = scope_builder::parse($row->scope_details);
+        $scope = scope_builder::from_json($row->scope_details, (int) $this->context->instanceid);
         $parts = [];
-
-        if (isset($scope->filters->sources)) {
-            $parts[] = get_string('sources', 'report_ai_analysis') . ': ' . count($scope->filters->sources);
+        if ($scope->get_sources_in_scope()) {
+            $parts[] = get_string('sources', 'report_ai_analysis') . ': ' . count($scope->get_sources_in_scope());
         }
-
-        // Handle participants (new field).
-        if (isset($scope->filters->participants)) {
-            $parts[] = get_string('participants', 'report_ai_analysis') . ': ' . count($scope->filters->participants);
-        } else if (isset($scope->filters->students)) {
-            // Legacy support for old "students" field.
-            $parts[] = get_string('participants', 'report_ai_analysis') . ': ' . count($scope->filters->students);
+        if ($scope->get_selected_participants() !== null) {
+            $parts[] = get_string('participants', 'report_ai_analysis') . ': ' . count($scope->get_selected_participants());
         }
-        if (!empty($scope->filters->roles)) {
-            $parts[] = get_string('roles', 'report_ai_analysis') . ': ' . count($scope->filters->roles);
+        if ($scope->get_selected_roles()) {
+            $parts[] = get_string('roles', 'report_ai_analysis') . ': ' . count($scope->get_selected_roles());
         }
 
         return !empty($parts) ? implode(', ', $parts) : '-';
