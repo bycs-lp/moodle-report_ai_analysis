@@ -16,7 +16,9 @@
 
 namespace report_ai_analysis\local;
 
+use core\context;
 use core\di;
+use core_text;
 use local_ai_manager\manager;
 use local_ai_manager\ai_manager_utils;
 use local_ai_manager\local\config_manager;
@@ -25,6 +27,8 @@ use local_ai_manager\local\prompt_response;
 use local_ai_manager\local\userinfo;
 use local_ai_manager\local\userusage;
 use local_ai_manager\plugininfo\aipurpose;
+use report_ai_analysis\exception\analysis_exception;
+use report_ai_analysis\exception\retryable_exception;
 
 /**
  * Wrapper class for local_ai_manager\manager to enable dependency injection and mocking in tests.
@@ -37,7 +41,7 @@ use local_ai_manager\plugininfo\aipurpose;
  * @author     Dr. Peter Mayer
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-class ai_request_provider {
+class ai_request_provider implements ai_backend {
     /** @var string AI Manager purpose used for every analysis request. */
     public const PURPOSE = 'singleprompt';
 
@@ -46,6 +50,7 @@ class ai_request_provider {
      *
      * @param int $contextid Actual course context
      */
+    #[\Override]
     public function require_available(int $contextid): void {
         global $USER;
 
@@ -85,6 +90,7 @@ class ai_request_provider {
      * @param int $contextid Actual course context
      * @param int $requests Number of requests the run still has to send
      */
+    #[\Override]
     public function require_quota(int $contextid, int $requests): void {
         global $USER;
 
@@ -130,5 +136,101 @@ class ai_request_provider {
             $this->require_available($contextid);
         }
         return $response;
+    }
+
+    /**
+     * Send one analysis request through the AI manager and convert its response.
+     *
+     * @param string $prompt Complete, bounded prompt
+     * @param context $context Report course context
+     * @param int $reportid Report the request belongs to, linked as the log item
+     * @return ai_result Outcome, including typed failures of the service
+     */
+    #[\Override]
+    public function request(string $prompt, context $context, int $reportid): ai_result {
+        $response = $this->perform_request(
+            self::PURPOSE,
+            $prompt,
+            'report_ai_analysis',
+            (int) $context->id,
+            ['itemid' => $reportid]
+        );
+        return $this->to_result($response, $context);
+    }
+
+    /**
+     * Validate the response contract and clean purpose HTML without applying Markdown a second time.
+     *
+     * @param prompt_response $response Manager response
+     * @param context $context Actual report course context
+     * @return ai_result Result with nonempty, cleaned HTML, or with the typed failure
+     */
+    private function to_result(prompt_response $response, context $context): ai_result {
+        $logid = $this->get_response_log_id($response);
+        if ($response->get_code() !== 200) {
+            $code = $this->get_response_error_code($response);
+            $details = $response->get_errormessage() . "\n" . $response->get_debuginfo();
+            $error = in_array($code, retryable_exception::ERROR_CODES, true) ?
+                new retryable_exception($code, $details) : new analysis_exception($code, $details);
+            return new ai_result($logid, null, error: $error);
+        }
+        $html = format_text($response->get_content(), FORMAT_HTML, [
+            'context' => $context, 'clean' => true, 'trusted' => false, 'filter' => false, 'para' => false,
+        ]);
+        if (preg_match('/[^\s\p{Z}\x{200B}\x{FEFF}]/u', html_to_text($html, 0, false)) !== 1) {
+            return new ai_result($logid, null, error: new analysis_exception('error_empty_response'));
+        }
+        return new ai_result(
+            $logid,
+            $html,
+            core_text::substr($response->get_modelinfo(), 0, 100),
+            max(0, (int) $response->get_usage()->value)
+        );
+    }
+
+    /**
+     * Read optional linkage; the upstream error/result factories can leave this typed property unset.
+     *
+     * @param prompt_response $response Manager response
+     * @return int Exact log ID, or zero when the manager created no log
+     */
+    private function get_response_log_id(prompt_response $response): int {
+        try {
+            return (int) ($response->get_logrecordid() ?? 0);
+        } catch (\Error $exception) {
+            if (!(new \ReflectionProperty(prompt_response::class, 'logrecordid'))->isInitialized($response)) {
+                return 0;
+            }
+            throw $exception;
+        }
+    }
+
+    /**
+     * Classify HTTP-like codes. Only 403 needs the manager's exact documented message to distinguish consent.
+     *
+     * @param prompt_response $response Unsuccessful manager response
+     * @return string Localised error code
+     */
+    private function get_response_error_code(prompt_response $response): string {
+        if ($response->get_code() === 403) {
+            if ($response->get_errormessage() === get_string('error_http403notconfirmed', 'local_ai_manager')) {
+                return 'error_terms_not_accepted';
+            }
+            if (
+                $response->get_errormessage() === get_string(
+                    'error_purposenotconfigured',
+                    'local_ai_manager',
+                    get_string('pluginname', 'aipurpose_' . self::PURPOSE)
+                )
+            ) {
+                return 'error_purposenotconfigured';
+            }
+        }
+        return match ($response->get_code()) {
+            408, 504 => 'error_api_timeout',
+            429 => 'error_rate_limit',
+            502, 503 => 'error_api_connection_error',
+            default => 'error_ai_request',
+        };
     }
 }

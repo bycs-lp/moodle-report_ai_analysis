@@ -34,10 +34,8 @@ use core\task\adhoc_task;
 use core\task\manager as task_manager;
 use core_text;
 use html_writer;
-use local_ai_manager\local\prompt_response;
 use report_ai_analysis\data_collector;
 use report_ai_analysis\error_info;
-use report_ai_analysis\exception\analysis_exception;
 use report_ai_analysis\exception\no_data_exception;
 use report_ai_analysis\exception\retryable_exception;
 use report_ai_analysis\exception\source_forbidden_exception;
@@ -191,26 +189,19 @@ class process_analysis_task extends adhoc_task {
                 );
                 $beforeids = log_store::get_report_log_ids($logcontextid, $reportid);
                 try {
-                    $response = $provider->perform_request(
-                        ai_request_provider::PURPOSE,
-                        $prefix . $source,
-                        'report_ai_analysis',
-                        (int) $run->contextid,
-                        ['itemid' => $reportid]
-                    );
+                    $result = $provider->request($prefix . $source, context::instance_by_id($run->contextid), $reportid);
                 } catch (Throwable $exception) {
                     // The manager logs before events and purpose formatting, both of which can throw.
                     $logids += array_diff_key(log_store::get_report_log_ids($logcontextid, $reportid), $beforeids);
                     throw $exception;
                 }
-                // Capture the ID before any response inspection, formatting or database operation can fail.
-                $logid = $this->get_response_log_id($response);
-                if ($logid > 0) {
-                    $logids[$logid] = $logid;
+                // Capture the ID before the result is inspected, so a failed response is still anonymised.
+                if ($result->logid > 0) {
+                    $logids[$result->logid] = $result->logid;
                 }
-                $results[$userid] = $this->get_response_html($response, context::instance_by_id($run->contextid));
-                $model = core_text::substr($response->get_modelinfo(), 0, 100);
-                $usage = max(0, (int) $response->get_usage()->value);
+                $results[$userid] = $result->require_success();
+                $model = $result->model;
+                $usage = $result->tokens;
                 $models[] = $model;
                 $tokens += $usage;
                 // Response data is now captured locally. The actor's manager export must never retain pupil data.
@@ -655,46 +646,6 @@ class process_analysis_task extends adhoc_task {
     }
 
     /**
-     * Validate the response contract and clean purpose HTML without applying Markdown a second time.
-     *
-     * @param prompt_response $response Manager response
-     * @param context $context Actual report course context
-     * @return string Nonempty, untrusted, cleaned HTML
-     */
-    private function get_response_html(prompt_response $response, context $context): string {
-        if ($response->get_code() !== 200) {
-            $code = $this->get_response_error_code($response);
-            $details = $response->get_errormessage() . "\n" . $response->get_debuginfo();
-            throw in_array($code, retryable_exception::ERROR_CODES, true) ?
-                new retryable_exception($code, $details) : new analysis_exception($code, $details);
-        }
-        $html = format_text($response->get_content(), FORMAT_HTML, [
-            'context' => $context, 'clean' => true, 'trusted' => false, 'filter' => false, 'para' => false,
-        ]);
-        if (preg_match('/[^\s\p{Z}\x{200B}\x{FEFF}]/u', html_to_text($html, 0, false)) !== 1) {
-            throw new analysis_exception('error_empty_response');
-        }
-        return $html;
-    }
-
-    /**
-     * Read optional linkage; the upstream error/result factories can leave this typed property unset.
-     *
-     * @param prompt_response $response Manager response
-     * @return int Exact log ID, or zero when the manager created no log
-     */
-    private function get_response_log_id(prompt_response $response): int {
-        try {
-            return (int) ($response->get_logrecordid() ?? 0);
-        } catch (\Error $exception) {
-            if (!(new \ReflectionProperty(prompt_response::class, 'logrecordid'))->isInitialized($response)) {
-                return 0;
-            }
-            throw $exception;
-        }
-    }
-
-    /**
      * Clean only known response IDs, even after deletion or a replacement generation's new logs.
      *
      * @param int $contextid Original report context
@@ -821,35 +772,6 @@ class process_analysis_task extends adhoc_task {
             }
         }
         return 'error_unknown';
-    }
-
-    /**
-     * Classify HTTP-like codes. Only 403 needs the manager's exact documented message to distinguish consent.
-     *
-     * @param prompt_response $response Unsuccessful manager response
-     * @return string Localised error code
-     */
-    private function get_response_error_code(prompt_response $response): string {
-        if ($response->get_code() === 403) {
-            if ($response->get_errormessage() === get_string('error_http403notconfirmed', 'local_ai_manager')) {
-                return 'error_terms_not_accepted';
-            }
-            if (
-                $response->get_errormessage() === get_string(
-                    'error_purposenotconfigured',
-                    'local_ai_manager',
-                    get_string('pluginname', 'aipurpose_' . ai_request_provider::PURPOSE)
-                )
-            ) {
-                return 'error_purposenotconfigured';
-            }
-        }
-        return match ($response->get_code()) {
-            408, 504 => 'error_api_timeout',
-            429 => 'error_rate_limit',
-            502, 503 => 'error_api_connection_error',
-            default => 'error_ai_request',
-        };
     }
 
     /**
