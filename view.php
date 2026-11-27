@@ -108,7 +108,8 @@ $output = $PAGE->get_renderer('report_ai_analysis');
 $page = new view_page($report, $context);
 \report_ai_analysis\event\report_viewed::create(['context' => $context, 'objectid' => $report->id])->trigger();
 
-if ($report->status === 'completed' && !empty($report->ai_result)) {
+if (\report_ai_analysis\local\report_status::of($report) === \report_ai_analysis\local\report_status::COMPLETED &&
+    !empty($report->ai_result)) {
     $PAGE->requires->js_call_amd('report_ai_analysis/ai_widgets', 'initWarning', [
         '[data-region="ai-result-warning"]',
         get_string('aiunavailable', 'report_ai_analysis'),

@@ -58,7 +58,7 @@ final class report_exporter {
      * @return bool
      */
     public static function can_export(\stdClass $report): bool {
-        return in_array($report->status, ['completed', 'failed'], true);
+        return report_status::of($report)->is_exportable();
     }
 
     /**
@@ -117,9 +117,9 @@ final class report_exporter {
             'scope' => empty($this->report->scope_details) ? [] : json_decode($this->report->scope_details, true),
             'prompt' => $this->format_prompt(),
             'promptformat' => FORMAT_HTML,
-            'ai_result' => $this->report->status === 'completed' && !$this->is_result_restricted() ?
+            'ai_result' => report_status::of($this->report) === report_status::COMPLETED && !$this->is_result_restricted() ?
                 $this->format_result() : null,
-            'result_restricted' => $this->report->status === 'completed' && $this->is_result_restricted(),
+            'result_restricted' => report_status::of($this->report) === report_status::COMPLETED && $this->is_result_restricted(),
             'resultformat' => FORMAT_HTML,
             'status' => $this->report->status,
             'error_message' => null,
@@ -135,7 +135,7 @@ final class report_exporter {
             ],
         ];
 
-        if ($this->report->status === 'failed') {
+        if (report_status::of($this->report) === report_status::FAILED) {
             $data['error_message'] = error_info::get_description($this->report->error_code ?? null);
             $details = error_info::get_debug_details(
                 $this->report->error_code ?? null,
@@ -250,8 +250,7 @@ final class report_exporter {
     public function get_template_data(): \stdClass {
         $export = $this->get_data();
         $dateformat = get_string('strftimedatetimeshort', 'langconfig');
-        $classes = ['completed' => 'success', 'running' => 'info', 'failed' => 'danger', 'cancelled' => 'warning'];
-        $duration = '-';
+                $duration = '-';
         if (isset($this->report->execution_time)) {
             $seconds = (int) $this->report->execution_time;
             $duration = $seconds > 0 ? format_time($seconds) : get_string('numseconds', 'moodle', 0);
@@ -261,7 +260,7 @@ final class report_exporter {
             'title' => $export['title'],
             'status' => $export['status'],
             'statustext' => get_string('status_' . $export['status'], 'report_ai_analysis'),
-            'statusbadgeclass' => 'badge text-bg-' . ($classes[$export['status']] ?? 'secondary'),
+            'statusbadgeclass' => 'badge text-bg-' . report_status::from($export['status'])->get_badge_colour(),
             'contextname' => $export['context'],
             'creator' => $export['created_by']['name'],
             'timecreated' => userdate($export['timecreated'], $dateformat),
@@ -276,7 +275,7 @@ final class report_exporter {
             'tokenusage' => $export['token_usage'] ?? '-',
             'retries' => $export['retry_count'],
             'truncated' => $export['truncated'],
-            'haserror' => $export['status'] === 'failed',
+            'haserror' => $export['status'] === report_status::FAILED->value,
             'errormessage' => $export['error_message'],
             'haserrordetails' => isset($export['error_details']),
             'errordetails' => $export['error_details'] ?? null,

@@ -198,8 +198,8 @@ final class upgrade {
                     $update->scope_details = $normalisedscope;
                 }
             }
-            if (in_array($report->status, ['pending', 'running'], true)) {
-                $update->status = 'cancelled';
+            if (report_status::of($report)->is_active()) {
+                $update->status = report_status::CANCELLED->value;
                 $update->timemodified = di::get(clock::class)->time();
             }
             // Keep resultformat's XMLDB Markdown fallback; never guess from HTML-looking content.

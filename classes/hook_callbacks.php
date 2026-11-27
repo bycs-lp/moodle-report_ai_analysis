@@ -27,6 +27,7 @@ namespace report_ai_analysis;
 
 use core_course\hook\before_course_deleted;
 use local_ai_manager\hook\purpose_usage;
+use report_ai_analysis\local\ai_request_provider;
 use report_ai_analysis\local\report_manager;
 
 /**
@@ -53,7 +54,7 @@ class hook_callbacks {
      */
     public static function purpose_usage(purpose_usage $hook): void {
         $hook->add_purpose_usage_description(
-            'singleprompt',
+            ai_request_provider::PURPOSE,
             'report_ai_analysis',
             get_string('purposeplacedescription', 'report_ai_analysis')
         );

@@ -113,7 +113,7 @@ class report_manager {
                 if ((int) $report->contextid !== (int) $context->id) {
                     throw new \moodle_exception('error_contextmismatch', 'report_ai_analysis');
                 }
-                if ($report->status === 'running') {
+                if (report_status::of($report) === report_status::RUNNING) {
                     throw new \moodle_exception('cannoteditrunningreport', 'report_ai_analysis');
                 }
             } else {
@@ -131,7 +131,7 @@ class report_manager {
             if (!$reportid) {
                 $report->id = $DB->insert_record('report_ai_analysis_reports', $report);
             }
-            self::queue_run($report, $scope, 'create', (int) $USER->id);
+            self::queue_run($report, $scope, report_action::CREATE, (int) $USER->id);
             $event = $reportid ? report_updated::class : report_created::class;
             $event::create(['context' => $context, 'objectid' => $report->id])->trigger();
             $transaction->allow_commit();
@@ -159,7 +159,7 @@ class report_manager {
             $transaction = $DB->start_delegated_transaction();
             $report = $DB->get_record('report_ai_analysis_reports', ['id' => $reportid], '*', MUST_EXIST);
             report_access::require_manage($report, 'report/ai_analysis:rerun');
-            if (!in_array($report->status, ['completed', 'failed', 'cancelled'], true)) {
+            if (!report_status::of($report)->is_terminal()) {
                 throw new \moodle_exception('cannotrerunreport', 'report_ai_analysis');
             }
             $scope = scope_builder::from_json($report->scope_details);
@@ -167,7 +167,7 @@ class report_manager {
                 throw new \moodle_exception('error_contextmismatch', 'report_ai_analysis');
             }
             $scope->validate_sources();
-            self::queue_run($report, $scope, 'rerun', (int) $USER->id);
+            self::queue_run($report, $scope, report_action::RERUN, (int) $USER->id);
             report_rerun::create(['context' => context::instance_by_id($report->contextid), 'objectid' => $reportid])->trigger();
             $transaction->allow_commit();
         } catch (\Throwable $exception) {
@@ -193,10 +193,10 @@ class report_manager {
             $transaction = $DB->start_delegated_transaction();
             $report = $DB->get_record('report_ai_analysis_reports', ['id' => $reportid], '*', MUST_EXIST);
             report_access::require_manage($report, 'report/ai_analysis:delete');
-            if (in_array($report->status, ['pending', 'running'], true)) {
+            if (report_status::of($report)->is_active()) {
                 $DB->update_record('report_ai_analysis_reports', (object) [
                     'id' => $reportid,
-                    'status' => 'cancelled',
+                    'status' => report_status::CANCELLED->value,
                     'runversion' => (int) $report->runversion + 1,
                     'timemodified' => di::get(clock::class)->time(),
                 ]);
@@ -264,10 +264,10 @@ class report_manager {
      *
      * @param stdClass $report Report being saved
      * @param scope_builder $scope Validated scope
-     * @param string $action Permission required at execution time
+     * @param report_action $action Action whose capability is required at execution time
      * @param int $userid Actual requesting actor
      */
-    private static function queue_run(stdClass $report, scope_builder $scope, string $action, int $userid): void {
+    private static function queue_run(stdClass $report, scope_builder $scope, report_action $action, int $userid): void {
         global $DB;
 
         // Do not destroy a usable result or its discovery map when queueing is unavailable.
@@ -276,9 +276,9 @@ class report_manager {
         if (!empty($report->legacydata)) {
             log_store::anonymize_legacy((int) $report->contextid);
         }
-        $report->status = 'pending';
+        $report->status = report_status::PENDING->value;
         $report->runversion = (int) $report->runversion + 1;
-        $report->action = $action;
+        $report->action = $action->value;
         $report->resultformat = FORMAT_HTML;
         $report->truncated = 0;
         $report->legacydata = 0;

@@ -59,7 +59,7 @@ $PAGE->set_context($context);
 
 if ($isedit) {
     report_access::require_manage($report, 'report/ai_analysis:create');
-    if ($report->status === 'running') {
+    if (\report_ai_analysis\local\report_status::of($report) === \report_ai_analysis\local\report_status::RUNNING) {
         throw new moodle_exception('cannoteditrunningreport', 'report_ai_analysis');
     }
 } else {
@@ -137,7 +137,7 @@ if ($availability['state'] !== 'hidden') {
     echo html_writer::start_div('mb-3', ['id' => 'report-ai-analysis-form-info']);
     echo html_writer::start_div('', ['data-region' => 'ai-info']);
     echo $OUTPUT->render_from_template('local_ai_manager/infobox', [
-        'aiinfourl' => (new moodle_url('/local/ai_manager/ai_info.php', ['purposes' => ['singleprompt']]))->out(false),
+        'aiinfourl' => (new moodle_url('/local/ai_manager/ai_info.php', ['purposes' => [\report_ai_analysis\local\ai_request_provider::PURPOSE]]))->out(false),
     ]);
     echo html_writer::end_div();
     echo html_writer::div('', 'mt-2', ['data-region' => 'ai-quota']);

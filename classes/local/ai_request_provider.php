@@ -38,6 +38,9 @@ use local_ai_manager\plugininfo\aipurpose;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class ai_request_provider {
+    /** @var string AI Manager purpose used for every analysis request. */
+    public const PURPOSE = 'singleprompt';
+
     /**
      * Check backend availability before collecting data; the manager still enforces it at request time.
      *
@@ -50,20 +53,20 @@ class ai_request_provider {
         if (!$userinfo->is_confirmed()) {
             throw new \moodle_exception('error_terms_not_accepted', 'report_ai_analysis');
         }
-        if (!in_array('singleprompt', aipurpose::get_enabled_plugins(), true)) {
+        if (!in_array(self::PURPOSE, aipurpose::get_enabled_plugins(), true)) {
             throw new \moodle_exception('error_purposenotconfigured', 'report_ai_analysis');
         }
-        $config = ai_manager_utils::get_ai_config($USER, $contextid, null, ['singleprompt']);
+        $config = ai_manager_utils::get_ai_config($USER, $contextid, null, [self::PURPOSE]);
         $general = $config['availability']['available'] ?? 'disabled';
         foreach ($config['purposes'] ?? [] as $purpose) {
-            if ($general === 'available' && $purpose['purpose'] === 'singleprompt' && $purpose['available'] === 'available') {
+            if ($general === 'available' && $purpose['purpose'] === self::PURPOSE && $purpose['available'] === 'available') {
                 return;
             }
         }
         if ($general === 'available') {
             $factory = di::get(connector_factory::class);
-            $instance = $factory->get_connector_instance_by_purpose('singleprompt', $userinfo->get_role());
-            $purpose = $factory->get_purpose_by_purpose_string('singleprompt');
+            $instance = $factory->get_connector_instance_by_purpose(self::PURPOSE, $userinfo->get_role());
+            $purpose = $factory->get_purpose_by_purpose_string(self::PURPOSE);
             $maximum = di::get(config_manager::class)->get_max_requests($purpose, $userinfo->get_role());
             if (!$instance || !$instance->is_enabled() || $maximum <= 0) {
                 throw new \moodle_exception('error_purposenotconfigured', 'report_ai_analysis');
@@ -91,7 +94,7 @@ class ai_request_provider {
         }
         $userinfo = new userinfo($USER->id);
         $factory = di::get(connector_factory::class);
-        $purpose = $factory->get_purpose_by_purpose_string('singleprompt');
+        $purpose = $factory->get_purpose_by_purpose_string(self::PURPOSE);
         $maximum = di::get(config_manager::class)->get_max_requests($purpose, $userinfo->get_role());
         if ($maximum >= userusage::UNLIMITED_REQUESTS_PER_USER) {
             return;

@@ -43,7 +43,9 @@ use report_ai_analysis\local\forum_vault_provider;
 use report_ai_analysis\local\log_store;
 use report_ai_analysis\local\provider\base_provider;
 use report_ai_analysis\local\report_access;
+use report_ai_analysis\local\report_action;
 use report_ai_analysis\local\report_manager;
+use report_ai_analysis\local\report_status;
 use report_ai_analysis\scope_builder;
 use stdClass;
 use Throwable;
@@ -59,9 +61,6 @@ use Throwable;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class process_analysis_task extends adhoc_task {
-    /** @var string AI Manager purpose. */
-    private const AI_PURPOSE = 'singleprompt';
-
     /** @var int Maximum Unicode characters in a COMPLETE request, including both instruction blocks. */
     private const MAX_PROMPT_LENGTH = 1000000;
 
@@ -141,7 +140,7 @@ class process_analysis_task extends adhoc_task {
                 $this->clear_attempt_data((int) $report->id, (int) $report->retry_count > 0);
                 $DB->update_record('report_ai_analysis_reports', (object) [
                     'id' => $report->id,
-                    'status' => 'running',
+                    'status' => report_status::RUNNING->value,
                     'error_message' => null,
                     'error_details' => null,
                     'error_code' => null,
@@ -194,7 +193,7 @@ class process_analysis_task extends adhoc_task {
                 $beforeids = log_store::get_report_log_ids($logcontextid, $reportid);
                 try {
                     $response = $provider->perform_request(
-                        self::AI_PURPOSE,
+                        ai_request_provider::PURPOSE,
                         $prefix . $source,
                         'report_ai_analysis',
                         (int) $run->contextid,
@@ -257,7 +256,7 @@ class process_analysis_task extends adhoc_task {
                 $now = di::get(clock::class)->time();
                 $DB->update_record('report_ai_analysis_reports', (object) [
                     'id' => $report->id,
-                    'status' => 'completed',
+                    'status' => report_status::COMPLETED->value,
                     'ai_result' => $html,
                     'resultformat' => FORMAT_HTML,
                     // Individual usage was accumulated per result, including results kept from earlier attempts.
@@ -338,7 +337,7 @@ class process_analysis_task extends adhoc_task {
         if (
             !$report || (int) $report->runversion !== (int) $run->runversion ||
                 (int) $report->retry_count !== (int) $run->retry_count ||
-            !in_array($report->status, ['pending', 'running'], true)
+            !(report_status::tryFrom((string) $report->status)?->is_active())
         ) {
             throw new \moodle_exception('error_task_changed', 'report_ai_analysis');
         }
@@ -365,7 +364,7 @@ class process_analysis_task extends adhoc_task {
         global $CFG, $DB, $USER;
 
         $userid = filter_var($this->get_userid(), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        if ($userid === false || $userid !== (int) ($USER->id ?? 0) || !in_array($report->action, ['create', 'rerun'], true)) {
+        if ($userid === false || $userid !== (int) ($USER->id ?? 0) || report_action::tryFrom((string) $report->action) === null) {
             throw new \moodle_exception('error_access_revoked', 'report_ai_analysis');
         }
         if (!$this->roledefinitionsverified) {
@@ -386,7 +385,7 @@ class process_analysis_task extends adhoc_task {
             throw new \moodle_exception('error_access_revoked', 'report_ai_analysis');
         }
         report_access::require_course_access($context, $userid);
-        if (!report_access::can_manage($report, 'report/ai_analysis:' . $report->action, $userid)) {
+        if (!report_access::can_manage($report, report_action::from($report->action)->get_capability(), $userid)) {
             throw new \moodle_exception('error_access_revoked', 'report_ai_analysis');
         }
         get_fast_modinfo((int) $context->instanceid, 0, true);
@@ -949,7 +948,7 @@ class process_analysis_task extends adhoc_task {
         $now = di::get(clock::class)->time();
         $update = (object) [
             'id' => $report->id,
-            'status' => $retry ? 'pending' : 'failed',
+            'status' => ($retry ? report_status::PENDING : report_status::FAILED)->value,
             'error_code' => $code,
             'error_message' => $description,
             'error_details' => $this->get_exception_details($exception, $description),
@@ -1037,7 +1036,7 @@ class process_analysis_task extends adhoc_task {
                 $response->get_errormessage() === get_string(
                     'error_purposenotconfigured',
                     'local_ai_manager',
-                    get_string('pluginname', 'aipurpose_singleprompt')
+                    get_string('pluginname', 'aipurpose_' . ai_request_provider::PURPOSE)
                 )
             ) {
                 return 'error_purposenotconfigured';

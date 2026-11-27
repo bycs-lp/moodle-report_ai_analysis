@@ -27,6 +27,7 @@ namespace report_ai_analysis\output;
 
 use renderable;
 use renderer_base;
+use report_ai_analysis\local\report_status;
 use templatable;
 use report_ai_analysis\local\report_access;
 use report_ai_analysis\local\report_exporter;
@@ -73,10 +74,10 @@ class view_page implements renderable, templatable {
         // Actions.
         $data->candelete = report_access::can_manage($this->report, 'report/ai_analysis:delete');
         $data->canrerun = report_access::can_manage($this->report, 'report/ai_analysis:rerun') &&
-            in_array($this->report->status, ['failed', 'cancelled', 'completed'], true);
+            report_status::of($this->report)->is_terminal();
         $data->canedit = report_access::can_manage($this->report, 'report/ai_analysis:create') &&
-            $this->report->status !== 'running';
-        $data->isprocessing = in_array($this->report->status, ['pending', 'running'], true);
+            report_status::of($this->report) !== report_status::RUNNING;
+        $data->isprocessing = report_status::of($this->report)->is_active();
         $data->cancancel = $data->candelete && $data->isprocessing;
         $data->aiactionsdisabled = false;
         if ($data->canedit || $data->canrerun) {

@@ -60,7 +60,7 @@ $PAGE->set_title(get_string('rerunreport', 'report_ai_analysis'));
 $PAGE->set_heading($context->get_context_name());
 
 // Check if report can be re-run.
-if ($report->status !== 'completed' && $report->status !== 'failed' && $report->status !== 'cancelled') {
+if (!\report_ai_analysis\local\report_status::of($report)->is_terminal()) {
     throw new moodle_exception('cannotrerunreport', 'report_ai_analysis');
 }
 

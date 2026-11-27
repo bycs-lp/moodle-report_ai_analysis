@@ -17,6 +17,7 @@
 namespace report_ai_analysis\output;
 
 use local_ai_manager\ai_manager_utils;
+use report_ai_analysis\local\ai_request_provider;
 
 /**
  * Presents AI Manager availability without exposing backend exceptions.
@@ -43,7 +44,7 @@ class ai_availability {
             $general = $config['availability'] ?? [];
             $purpose = [];
             foreach ($config['purposes'] ?? [] as $candidate) {
-                if (($candidate['purpose'] ?? '') === 'singleprompt') {
+                if (($candidate['purpose'] ?? '') === ai_request_provider::PURPOSE) {
                     $purpose = $candidate;
                     break;
                 }
@@ -84,6 +85,6 @@ class ai_availability {
     protected function get_config(\context $context): array {
         global $USER;
 
-        return ai_manager_utils::get_ai_config($USER, $context->id, null, ['singleprompt']);
+        return ai_manager_utils::get_ai_config($USER, $context->id, null, [ai_request_provider::PURPOSE]);
     }
 }

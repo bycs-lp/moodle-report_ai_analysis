@@ -25,6 +25,7 @@
 
 namespace report_ai_analysis\table;
 
+use report_ai_analysis\local\report_status;
 use table_sql;
 use moodle_url;
 use html_writer;
@@ -217,26 +218,9 @@ class reports_table extends table_sql {
         $statuskey = 'status_' . $row->status;
         $statustext = get_string($statuskey, 'report_ai_analysis');
 
-        $badgeclass = 'badge ';
-        switch ($row->status) {
-            case 'completed':
-                $badgeclass .= 'text-bg-success';
-                break;
-            case 'running':
-                $badgeclass .= 'text-bg-info';
-                break;
-            case 'failed':
-                $badgeclass .= 'text-bg-danger';
-                break;
-            case 'cancelled':
-                $badgeclass .= 'text-bg-warning';
-                break;
-            default:
-                $badgeclass .= 'text-bg-secondary';
-        }
-
+        $badgeclass = 'badge text-bg-' . report_status::of($row)->get_badge_colour();
         $status = html_writer::span($statustext, $badgeclass);
-        if ($row->status === 'failed') {
+        if (report_status::of($row) === report_status::FAILED) {
             $status .= html_writer::div(
                 s(error_info::get_description($row->error_code ?? null)),
                 'small text-danger mt-1'
@@ -285,9 +269,9 @@ class reports_table extends table_sql {
         }
 
         $canrerun = report_access::can_manage($row, 'report/ai_analysis:rerun', courseaccess: $this->courseaccess) &&
-            in_array($row->status, ['completed', 'failed', 'cancelled'], true);
+            report_status::of($row)->is_terminal();
         $canedit = report_access::can_manage($row, 'report/ai_analysis:create', courseaccess: $this->courseaccess) &&
-            $row->status !== 'running';
+            report_status::of($row) !== report_status::RUNNING;
         if (($canrerun || $canedit) && $this->availability === null) {
             $this->availability = \core\di::get(ai_availability::class)->get_availability($this->context);
         }
@@ -338,7 +322,7 @@ class reports_table extends table_sql {
         }
 
         // Cancel action (if status is pending or running).
-        if (in_array($row->status, ['pending', 'running'], true) && $candelete) {
+        if (report_status::of($row)->is_active() && $candelete) {
             $cancelurl = new moodle_url('/report/ai_analysis/index.php', [
                 'action' => 'cancel',
                 'reportid' => $row->id,

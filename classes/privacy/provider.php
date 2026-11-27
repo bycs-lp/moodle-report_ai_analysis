@@ -36,6 +36,7 @@ use core_privacy\local\request\writer;
 use report_ai_analysis\error_info;
 use report_ai_analysis\local\log_store;
 use report_ai_analysis\local\report_manager;
+use report_ai_analysis\local\report_status;
 
 /**
  * Privacy provider for report_ai_analysis.
@@ -219,7 +220,7 @@ class provider implements
                     'prompt' => $report->prompt,
                     'ai_model_name' => $report->ai_model_name,
                     'subject_count' => (int) $report->subjectcount,
-                    'error_message' => $report->status === 'failed' ? error_info::get_description($errorcode) : null,
+                    'error_message' => report_status::of($report) === report_status::FAILED ? error_info::get_description($errorcode) : null,
                     'error_code' => $errorcode,
                     'execution_time' => (int) $report->execution_time,
                     'token_usage' => $report->token_usage,
