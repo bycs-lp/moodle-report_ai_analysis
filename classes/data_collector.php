@@ -21,6 +21,7 @@ use core_text;
 use report_ai_analysis\exception\no_data_exception;
 use report_ai_analysis\exception\source_exception;
 use report_ai_analysis\exception\source_forbidden_exception;
+use report_ai_analysis\local\participant_resolver;
 use report_ai_analysis\local\provider\base_provider;
 use report_ai_analysis\local\provider\provider_factory;
 
@@ -53,6 +54,9 @@ class data_collector {
 
     /** @var array<string, class-string<base_provider>> Implementations used for the last collection. */
     private array $collectedproviders = [];
+
+    /** @var array<string, base_provider> Provider instances of the last collection, which validate their own data. */
+    private array $providers = [];
 
     /**
      * Constructor.
@@ -101,6 +105,7 @@ class data_collector {
     private function collect_sources(): array {
         $this->truncated = false;
         $this->collectedproviders = [];
+        $this->providers = [];
         $alldata = [];
         $remaining = $this->maxrecords;
 
@@ -116,6 +121,7 @@ class data_collector {
         }
         foreach ($providers as $provider) {
             $this->collectedproviders[$provider::get_type()] = get_class($provider);
+            $this->providers[$provider::get_type()] = $provider;
         }
         foreach ($sources as $source) {
             $handled = false;
@@ -213,6 +219,21 @@ class data_collector {
             $formatted = core_text::substr($formatted, 0, self::MAX_FORMATTED_LENGTH - core_text::strlen($marker)) . $marker;
         }
         return $formatted;
+    }
+
+    /**
+     * Revalidate collected data through the provider which collected it; unknown sources fail closed.
+     *
+     * @param array $data Collected provider data, or the part of it about to be sent
+     * @param participant_resolver $participants Participants in scope, shared by the checks of one run
+     */
+    public function assert_snapshot(array $data, participant_resolver $participants): void {
+        foreach ($data as $type => $rows) {
+            if (!isset($this->providers[$type])) {
+                throw new source_exception('No snapshot validator for source ' . $type);
+            }
+            $this->providers[$type]->assert_snapshot($rows, $participants);
+        }
     }
 
     /**

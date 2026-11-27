@@ -22,6 +22,7 @@ use core_text;
 use report_ai_analysis\exception\source_exception;
 use report_ai_analysis\exception\source_forbidden_exception;
 use report_ai_analysis\local\ai_log_provider;
+use report_ai_analysis\local\participant_resolver;
 use report_ai_analysis\scope_builder;
 
 /**
@@ -374,4 +375,86 @@ class block_ai_chat_provider extends base_provider {
             'parentcontextid' => \core\context\course::instance($this->scopebuilder->get_course_in_scope())->id,
         ]);
     }
+    /**
+     * Validate captured chat requests and date rights through the public manager log API.
+     *
+     * The API has no ID-list filter. Read only captured authors/contexts under one shared hard
+     * scan limit, and compare captured request IDs rather than the current thread as a whole.
+     * Exhaustion is a source failure, not a claim that an absent ID proves revoked permission.
+     *
+     * @param array $data Captured chat threads
+     * @param participant_resolver $participants Participants in scope
+     */
+    #[\Override]
+    public function assert_snapshot(array $data, participant_resolver $participants): void {
+        global $USER;
+
+        $rows = $data;
+        $scope = $this->scopebuilder;
+        $adapter = $this->ailogprovider;
+        $contexts = $scope->get_block_contexts_in_scope();
+        $authorentries = [];
+        $windowfull = [];
+        $remaining = base_provider::HARD_RECORD_LIMIT;
+        $timerange = $scope->get_timerange_in_scope();
+        foreach ($rows as $row) {
+            $contextid = (int) $row['contextid'];
+            $userid = (int) $row['userid'];
+            if (!in_array($contextid, $contexts)) {
+                throw new source_forbidden_exception();
+            }
+            $context = context::instance_by_id($contextid);
+            if (
+                !in_array($userid, $participants->get($context)) || ($userid !== (int) $USER->id &&
+                    (!has_capability('local/ai_manager:viewprompts', $context) ||
+                    ($row['canviewdates'] && !has_capability('local/ai_manager:viewpromptsdates', $context))))
+            ) {
+                throw new source_forbidden_exception();
+            }
+            // Legacy item-less threads use request ID as their display ID, so do not filter by it.
+            $key = $contextid . ':' . $userid;
+            if (!isset($authorentries[$key])) {
+                if ($remaining <= 0) {
+                    throw new source_exception();
+                }
+                $authorentries[$key] = $adapter->get_log_entries(
+                    'block_ai_chat',
+                    $contextid,
+                    $userid,
+                    0,
+                    false,
+                    'id,userid,contextid,component,purpose,itemid,timecreated,prompttext,promptcompletion,deleted',
+                    ['chat'],
+                    $remaining + 1
+                );
+                $windowfull[$key] = count($authorentries[$key]) > $remaining;
+                $remaining = max(0, $remaining - count($authorentries[$key]));
+            }
+            $entries = $authorentries[$key];
+            foreach ($row['messages'] as $message) {
+                $entry = $entries[$message['requestid']] ?? null;
+                if (!$entry && $windowfull[$key]) {
+                    throw new source_exception('Captured chat request is outside the bounded verification window');
+                }
+                if (
+                    !$entry || !empty($entry->deleted) || (int) $entry->userid !== $userid ||
+                        (int) $entry->contextid !== $contextid || $entry->component !== 'block_ai_chat' ||
+                        $entry->purpose !== 'chat' || (int) ($entry->itemid ?: $entry->id) !== (int) $row['threadid'] ||
+                        (!empty($timerange->start) && $entry->timecreated < $timerange->start) ||
+                        (!empty($timerange->end) && $entry->timecreated > $timerange->end)
+                ) {
+                    throw new source_forbidden_exception();
+                }
+                $content = $message['role'] === 'user' ? $entry->prompttext :
+                    $adapter->format_purpose_output('chat', $entry->promptcompletion);
+                if (
+                    $content !== $message['content'] ||
+                        (isset($message['timestamp']) && (int) $entry->timecreated !== $message['timestamp'])
+                ) {
+                    throw new source_forbidden_exception();
+                }
+            }
+        }
+    }
+
 }

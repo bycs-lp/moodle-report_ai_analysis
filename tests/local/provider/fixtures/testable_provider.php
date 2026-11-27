@@ -16,6 +16,7 @@
 
 namespace report_ai_analysis\local\provider\fixtures;
 
+use report_ai_analysis\local\participant_resolver;
 use report_ai_analysis\local\provider\base_provider;
 
 /**
@@ -91,5 +92,15 @@ class testable_provider extends base_provider {
      */
     public function handles_source(string $sourceidentifier): bool {
         return true;
+    }
+
+    /**
+     * Fixture data has no external source whose permissions could change.
+     *
+     * @param array $data Collected data
+     * @param participant_resolver $participants Participants in scope
+     */
+    #[\Override]
+    public function assert_snapshot(array $data, participant_resolver $participants): void {
     }
 }

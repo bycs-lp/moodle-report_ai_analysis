@@ -43,10 +43,9 @@ use report_ai_analysis\exception\retryable_exception;
 use report_ai_analysis\exception\source_exception;
 use report_ai_analysis\exception\source_forbidden_exception;
 use report_ai_analysis\exception\task_changed_exception;
-use report_ai_analysis\local\ai_log_provider;
 use report_ai_analysis\local\ai_request_provider;
-use report_ai_analysis\local\forum_vault_provider;
 use report_ai_analysis\local\log_store;
+use report_ai_analysis\local\participant_resolver;
 use report_ai_analysis\local\provider\base_provider;
 use report_ai_analysis\local\report_access;
 use report_ai_analysis\local\report_action;
@@ -79,8 +78,8 @@ class process_analysis_task extends adhoc_task {
     /** @var bool Whether this execution has already verified the process-cached role definitions. */
     private bool $roledefinitionsverified = false;
 
-    /** @var array Participants in scope per source context ID, reused between the per-author snapshot checks. */
-    private array $participants = [];
+    /** @var participant_resolver|null Participants in scope, reused between the per-author snapshot checks. */
+    private ?participant_resolver $participants = null;
 
     /** @var float Start of this attempt, so retried runs report their total execution time. */
     private float $starttime = 0.0;
@@ -193,6 +192,7 @@ class process_analysis_task extends adhoc_task {
                 $this->assert_snapshot_access(
                     $run,
                     $scope,
+                    $collector,
                     $individual ? $collector->filter_by_user($collected, (int) $userid) : $collected,
                     !$individual
                 );
@@ -231,7 +231,7 @@ class process_analysis_task extends adhoc_task {
             if ($individual) {
                 $results = array_replace(array_intersect_key($sources, $results), $results);
             }
-            $this->assert_snapshot_access($run, $scope, $collected);
+            $this->assert_snapshot_access($run, $scope, $collector, $collected);
             $this->transition($run, function (stdClass $report) use ($results, $individual, $models, $tokens, $starttime): void {
                 global $DB;
 
@@ -274,10 +274,10 @@ class process_analysis_task extends adhoc_task {
                 ]);
             });
         } catch (Throwable $exception) {
-            if (isset($collected, $scope, $maxrecords)) {
+            if (isset($collected, $scope, $collector)) {
                 try {
                     // Typed connector exceptions must not schedule retries after a concurrent withdrawal.
-                    $this->assert_snapshot_access($run, $scope, $collected);
+                    $this->assert_snapshot_access($run, $scope, $collector, $collected);
                 } catch (Throwable $currentexception) {
                     $exception = $currentexception;
                 }
@@ -426,172 +426,25 @@ class process_analysis_task extends adhoc_task {
      *
      * @param stdClass $run Expected report generation
      * @param scope_builder $scope Original scope
+     * @param data_collector $collector Collector whose providers validate their own data
      * @param array $collected Original authorised payload, or the part of it about to be sent
      * @param bool $fresh Whether participants are reloaded instead of reused from an earlier check of this run
      */
-    private function assert_snapshot_access(stdClass $run, scope_builder $scope, array $collected, bool $fresh = true): void {
+    private function assert_snapshot_access(
+        stdClass $run,
+        scope_builder $scope,
+        data_collector $collector,
+        array $collected,
+        bool $fresh = true
+    ): void {
+        $this->participants ??= new participant_resolver($scope);
         if ($fresh) {
-            $this->participants = [];
+            $this->participants->reset();
         }
         $this->assert_actor_access($this->get_current_report($run));
         $scope->validate_sources();
-        foreach ($collected as $type => $rows) {
-            if ($type === 'mod_forum') {
-                $this->assert_forum_snapshot($scope, $rows);
-            } else if ($type === 'block_ai_chat') {
-                $this->assert_chat_snapshot($scope, $rows);
-            } else {
-                throw new source_exception('No snapshot validator for source ' . $type);
-            }
-        }
+        $collector->assert_snapshot($collected, $this->participants);
         $this->assert_actor_access($this->get_current_report($run));
-    }
-
-    /**
-     * Validate only included forum posts through the forum entity and capability APIs.
-     *
-     * @param scope_builder $scope Original scope
-     * @param array $rows Captured discussions and post trees
-     */
-    private function assert_forum_snapshot(scope_builder $scope, array $rows): void {
-        global $USER;
-
-        $adapter = new forum_vault_provider();
-        $forums = $adapter->get_forum_vault()->get_from_ids(array_unique(array_column($rows, 'forumid')));
-        $discussions = $adapter->get_vault_factory()->get_discussion_vault()->get_from_ids(array_column($rows, 'discussionid'));
-        $cmids = $scope->get_activities_in_scope();
-        foreach ($rows as $row) {
-            $forum = $forums[$row['forumid']] ?? null;
-            $discussion = $discussions[$row['discussionid']] ?? null;
-            if (
-                !$forum || !$discussion || $discussion->get_forum_id() !== $forum->get_id() ||
-                    !in_array($forum->get_course_module_record()->id, $cmids) ||
-                    $forum->get_course_id() !== $scope->get_course_in_scope()
-            ) {
-                throw new source_forbidden_exception();
-            }
-            $manager = $adapter->get_capability_manager($forum);
-            if (!$manager->can_view_discussions($USER) || !$manager->can_view_discussion($USER, $discussion)) {
-                throw new source_forbidden_exception();
-            }
-            $participants = $this->get_participants($scope, $forum->get_context());
-            $posts = [];
-            $pending = $row['posts'];
-            while ($pending) {
-                $post = array_pop($pending);
-                $posts[$post['postid']] = $post;
-                array_push($pending, ...$post['replies']);
-            }
-            foreach (array_chunk($posts, 100, true) as $chunk) {
-                $entities = $adapter->get_post_vault()->get_from_ids(array_keys($chunk));
-                foreach ($chunk as $id => $original) {
-                    $post = $entities[$id] ?? null;
-                    if (
-                        !$post || $post->is_deleted() || $post->get_discussion_id() !== $discussion->get_id() ||
-                            !in_array($post->get_author_id(), $participants) ||
-                            !$manager->can_view_post($USER, $discussion, $post) ||
-                            $post->get_author_id() !== (int) $original['authorid'] ||
-                            $post->get_subject() !== $original['subject'] ||
-                            $post->get_message() !== $original['message'] ||
-                            $post->get_message_format() !== (int) $original['messageformat'] ||
-                            $post->get_time_created() !== (int) $original['created'] ||
-                            $post->get_time_modified() !== (int) $original['timemodified']
-                    ) {
-                        throw new source_forbidden_exception();
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * Get the participants in scope for a source context, reusing them between checks of the same snapshot.
-     *
-     * @param scope_builder $scope Original scope
-     * @param context $context Source context
-     * @return array Participant user IDs
-     */
-    private function get_participants(scope_builder $scope, context $context): array {
-        return $this->participants[$context->id] ??= $scope->get_participants_in_scope($context);
-    }
-
-    /**
-     * Validate captured chat requests and date rights through the public manager log API.
-     *
-     * The API has no ID-list filter. Read only captured authors/contexts under one shared hard
-     * scan limit, and compare captured request IDs rather than the current thread as a whole.
-     * Exhaustion is a source failure, not a claim that an absent ID proves revoked permission.
-     *
-     * @param scope_builder $scope Original scope
-     * @param array $rows Captured chat threads
-     */
-    private function assert_chat_snapshot(scope_builder $scope, array $rows): void {
-        global $USER;
-
-        $adapter = di::get(ai_log_provider::class);
-        $contexts = $scope->get_block_contexts_in_scope();
-        $authorentries = [];
-        $windowfull = [];
-        $remaining = base_provider::HARD_RECORD_LIMIT;
-        $timerange = $scope->get_timerange_in_scope();
-        foreach ($rows as $row) {
-            $contextid = (int) $row['contextid'];
-            $userid = (int) $row['userid'];
-            if (!in_array($contextid, $contexts)) {
-                throw new source_forbidden_exception();
-            }
-            $context = context::instance_by_id($contextid);
-            if (
-                !in_array($userid, $this->get_participants($scope, $context)) || ($userid !== (int) $USER->id &&
-                    (!has_capability('local/ai_manager:viewprompts', $context) ||
-                    ($row['canviewdates'] && !has_capability('local/ai_manager:viewpromptsdates', $context))))
-            ) {
-                throw new source_forbidden_exception();
-            }
-            // Legacy item-less threads use request ID as their display ID, so do not filter by it.
-            $key = $contextid . ':' . $userid;
-            if (!isset($authorentries[$key])) {
-                if ($remaining <= 0) {
-                    throw new source_exception();
-                }
-                $authorentries[$key] = $adapter->get_log_entries(
-                    'block_ai_chat',
-                    $contextid,
-                    $userid,
-                    0,
-                    false,
-                    'id,userid,contextid,component,purpose,itemid,timecreated,prompttext,promptcompletion,deleted',
-                    ['chat'],
-                    $remaining + 1
-                );
-                $windowfull[$key] = count($authorentries[$key]) > $remaining;
-                $remaining = max(0, $remaining - count($authorentries[$key]));
-            }
-            $entries = $authorentries[$key];
-            foreach ($row['messages'] as $message) {
-                $entry = $entries[$message['requestid']] ?? null;
-                if (!$entry && $windowfull[$key]) {
-                    throw new source_exception('Captured chat request is outside the bounded verification window');
-                }
-                if (
-                    !$entry || !empty($entry->deleted) || (int) $entry->userid !== $userid ||
-                        (int) $entry->contextid !== $contextid || $entry->component !== 'block_ai_chat' ||
-                        $entry->purpose !== 'chat' || (int) ($entry->itemid ?: $entry->id) !== (int) $row['threadid'] ||
-                        (!empty($timerange->start) && $entry->timecreated < $timerange->start) ||
-                        (!empty($timerange->end) && $entry->timecreated > $timerange->end)
-                ) {
-                    throw new source_forbidden_exception();
-                }
-                $content = $message['role'] === 'user' ? $entry->prompttext :
-                    $adapter->format_purpose_output('chat', $entry->promptcompletion);
-                if (
-                    $content !== $message['content'] ||
-                        (isset($message['timestamp']) && (int) $entry->timecreated !== $message['timestamp'])
-                ) {
-                    throw new source_forbidden_exception();
-                }
-            }
-        }
     }
 
     /**

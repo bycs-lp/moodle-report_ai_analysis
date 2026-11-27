@@ -24,6 +24,7 @@ use mod_forum\local\managers\capability;
 use moodle_database;
 use report_ai_analysis\exception\source_forbidden_exception;
 use report_ai_analysis\local\forum_vault_provider;
+use report_ai_analysis\local\participant_resolver;
 use report_ai_analysis\scope_builder;
 
 /**
@@ -576,4 +577,64 @@ class mod_forum_provider extends base_provider {
         }
         return false;
     }
+    /**
+     * Validate only included forum posts through the forum entity and capability APIs.
+     *
+     * @param array $data Captured discussions and post trees
+     * @param participant_resolver $participants Participants in scope
+     */
+    #[\Override]
+    public function assert_snapshot(array $data, participant_resolver $participants): void {
+        global $USER;
+
+        $rows = $data;
+        $scope = $this->scopebuilder;
+        $adapter = $this->forumvaultprovider;
+        $forums = $adapter->get_forum_vault()->get_from_ids(array_unique(array_column($rows, 'forumid')));
+        $discussions = $adapter->get_vault_factory()->get_discussion_vault()->get_from_ids(array_column($rows, 'discussionid'));
+        $cmids = $scope->get_activities_in_scope();
+        foreach ($rows as $row) {
+            $forum = $forums[$row['forumid']] ?? null;
+            $discussion = $discussions[$row['discussionid']] ?? null;
+            if (
+                !$forum || !$discussion || $discussion->get_forum_id() !== $forum->get_id() ||
+                    !in_array($forum->get_course_module_record()->id, $cmids) ||
+                    $forum->get_course_id() !== $scope->get_course_in_scope()
+            ) {
+                throw new source_forbidden_exception();
+            }
+            $manager = $adapter->get_capability_manager($forum);
+            if (!$manager->can_view_discussions($USER) || !$manager->can_view_discussion($USER, $discussion)) {
+                throw new source_forbidden_exception();
+            }
+            $authors = $participants->get($forum->get_context());
+            $posts = [];
+            $pending = $row['posts'];
+            while ($pending) {
+                $post = array_pop($pending);
+                $posts[$post['postid']] = $post;
+                array_push($pending, ...$post['replies']);
+            }
+            foreach (array_chunk($posts, 100, true) as $chunk) {
+                $entities = $adapter->get_post_vault()->get_from_ids(array_keys($chunk));
+                foreach ($chunk as $id => $original) {
+                    $post = $entities[$id] ?? null;
+                    if (
+                        !$post || $post->is_deleted() || $post->get_discussion_id() !== $discussion->get_id() ||
+                            !in_array($post->get_author_id(), $authors) ||
+                            !$manager->can_view_post($USER, $discussion, $post) ||
+                            $post->get_author_id() !== (int) $original['authorid'] ||
+                            $post->get_subject() !== $original['subject'] ||
+                            $post->get_message() !== $original['message'] ||
+                            $post->get_message_format() !== (int) $original['messageformat'] ||
+                            $post->get_time_created() !== (int) $original['created'] ||
+                            $post->get_time_modified() !== (int) $original['timemodified']
+                    ) {
+                        throw new source_forbidden_exception();
+                    }
+                }
+            }
+        }
+    }
+
 }

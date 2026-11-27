@@ -29,6 +29,8 @@ use core_text;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\MockObject\MockObject;
+use report_ai_analysis\exception\source_exception;
+use report_ai_analysis\local\participant_resolver;
 use report_ai_analysis\local\provider\base_provider;
 use report_ai_analysis\local\provider\block_ai_chat_provider;
 use report_ai_analysis\local\provider\fixtures\non_handling_provider;
@@ -344,5 +346,17 @@ final class data_collector_test extends \advanced_testcase {
             $details = error_info::get_debug_details($exception->errorcode, $exception->getMessage(), $exception->debuginfo);
             $this->assertSame(error_info::can_show_debug_details() ? trim($exception->debuginfo) : null, $details);
         }
+    }
+
+    /**
+     * Data of a source without a collecting provider cannot be validated and fails closed.
+     */
+    public function test_snapshot_of_unknown_source_fails_closed(): void {
+        $this->resetAfterTest();
+        $scope = new scope_builder((int) $this->getDataGenerator()->create_course()->id);
+        $collector = new data_collector($scope);
+
+        $this->expectException(source_exception::class);
+        $collector->assert_snapshot(['unknown_source' => [['id' => 1]]], new participant_resolver($scope));
     }
 }

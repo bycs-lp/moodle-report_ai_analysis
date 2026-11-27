@@ -17,6 +17,7 @@
 namespace report_ai_analysis\local\provider;
 
 use core_text;
+use report_ai_analysis\local\participant_resolver;
 use report_ai_analysis\scope_builder;
 
 /**
@@ -116,6 +117,18 @@ abstract class base_provider {
      * @return array Statistics.
      */
     abstract public static function get_statistics(array $data): array;
+
+    /**
+     * Revalidate already collected data against the current permissions of the acting user.
+     *
+     * Implementations check captured identities, content and access only, so new data does not
+     * invalidate an unchanged snapshot. They must fail closed with a source_forbidden_exception
+     * when access was withdrawn and a source_exception when the data cannot be verified.
+     *
+     * @param array $data Data previously returned by collect(), or the part of it about to be sent
+     * @param participant_resolver $participants Participants in scope, shared by the checks of one run
+     */
+    abstract public function assert_snapshot(array $data, participant_resolver $participants): void;
 
     /**
      * Check whether this provider handles a course-bound source identifier.
