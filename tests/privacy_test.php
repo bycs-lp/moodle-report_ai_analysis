@@ -60,11 +60,10 @@ use stdClass;
 #[Group('mebis')]
 final class privacy_test extends \core_privacy\tests\provider_testcase {
     /**
-     * Metadata declares stored fields and external processing; discovery reflects persisted subjects and legacy mappings;
-     * exports isolate each subject and omit combined, foreign and technical data.
+     * Plugin metadata declares exactly the stored fields and the external AI service.
      */
-    public function test_metadata_discovery_and_export_isolation(): void {
-        global $CFG, $DB;
+    public function test_metadata_declares_stored_fields_and_ai_service(): void {
+        global $DB;
         $this->resetAfterTest();
 
         $collection = new collection('report_ai_analysis');
@@ -83,8 +82,15 @@ final class privacy_test extends \core_privacy\tests\provider_testcase {
         $this->assertInstanceOf(external_location::class, $items['ai_service']);
         $this->assertEqualsCanonicalizing(['prompt', 'source_data'], array_keys($items['ai_service']->get_privacy_fields()));
         $this->assertTrue(get_string_manager()->string_exists($items['ai_service']->get_summary(), 'report_ai_analysis'));
+    }
 
-        // Discovery reflects persisted authors and conservative legacy mappings, surviving unenrolment.
+    /**
+     * Discovery reflects persisted authors and conservative legacy mappings, surviving unenrolment.
+     */
+    public function test_discovery_covers_authors_and_legacy_mappings(): void {
+        global $DB;
+        $this->resetAfterTest();
+
         set_config('store_raw_data', 1, 'report_ai_analysis');
         $owner = $this->getDataGenerator()->create_user();
         $subject = $this->getDataGenerator()->create_user();
@@ -145,9 +151,15 @@ final class privacy_test extends \core_privacy\tests\provider_testcase {
         // Discovery never deletes or modifies any stored report.
         $this->assertEquals($legacy, $DB->get_record('report_ai_analysis_reports', ['id' => $legacy->id], '*', MUST_EXIST));
         $this->assertEquals(3, $DB->count_records('report_ai_analysis_users', ['reportid' => $legacy->id]));
+    }
 
-        // Exports isolate each subject's data, omit combined content from creators, and never leak diagnostics.
-        // A subject receives only their own row, never a creator's prompt or another subject's data.
+    /**
+     * Exports isolate each subject's data, omit combined content from creators, and never leak diagnostics.
+     * A subject receives only their own row, never a creator's prompt or another subject's data.
+     */
+    public function test_subject_export_contains_only_own_data(): void {
+        $this->resetAfterTest();
+
         set_config('store_raw_data', 1, 'report_ai_analysis');
         $owner = $this->getDataGenerator()->create_user();
         $subject = $this->getDataGenerator()->create_user();
@@ -195,8 +207,14 @@ final class privacy_test extends \core_privacy\tests\provider_testcase {
         /** @var content_writer $otherwriter */
         $otherwriter = writer::with_context($othercontext);
         $this->assertFalse($otherwriter->has_any_data());
+    }
 
-        // Creators retain their inputs, but their export is not a copy of the class-wide report.
+    /**
+     * Creators retain their inputs, but their export is not a copy of the class-wide report.
+     */
+    public function test_creator_export_is_not_a_copy_of_the_report(): void {
+        $this->resetAfterTest();
+
         writer::reset();
         $ownercontext = context_course::instance($this->getDataGenerator()->create_course()->id);
         $creator = $this->getDataGenerator()->create_user();
@@ -227,8 +245,14 @@ final class privacy_test extends \core_privacy\tests\provider_testcase {
             $this->assertFalse(property_exists($ownerdata, $field), $field);
         }
         $this->assertStringNotContainsString('DO_NOT_EXPORT_', json_encode($ownerdata));
+    }
 
-        // A conservative legacy mapping must not be mistaken for separable personal content.
+    /**
+     * A conservative legacy mapping must not be mistaken for separable personal content.
+     */
+    public function test_legacy_mapping_is_not_separable_content(): void {
+        $this->resetAfterTest();
+
         $legacycontext = context_course::instance($this->getDataGenerator()->create_course()->id);
         $legacyowner = $this->getDataGenerator()->create_user();
         $legacysubject = $this->getDataGenerator()->create_user();
@@ -247,8 +271,15 @@ final class privacy_test extends \core_privacy\tests\provider_testcase {
             $this->assertFalse(property_exists($legacydata, 'scope_details'));
             $this->assertFalse(property_exists($legacydata, 'raw_data'));
         }
+    }
 
-        // Privacy exports never contain diagnostic text, even for a debugging-enabled creator.
+    /**
+     * Privacy exports never contain diagnostic text, even for a debugging-enabled creator.
+     */
+    public function test_export_never_contains_diagnostics(): void {
+        global $CFG;
+        $this->resetAfterTest();
+
         $CFG->debugdeveloper = true;
         $CFG->debugdisplay = true;
         foreach (self::error_code_provider() as [$storedcode, $exportedcode]) {
@@ -272,8 +303,14 @@ final class privacy_test extends \core_privacy\tests\provider_testcase {
             $this->assertFalse(property_exists($errordata, 'error_details'));
             $this->assertStringNotContainsString('PRIVATE_', json_encode($errordata));
         }
+    }
 
-        // An approved context does not make every report in that context exportable.
+    /**
+     * An approved context does not make every report in that context exportable.
+     */
+    public function test_approved_context_does_not_export_every_report(): void {
+        $this->resetAfterTest();
+
         writer::reset();
         $emptycontext = context_course::instance($this->getDataGenerator()->create_course()->id);
         $emptyowner = $this->getDataGenerator()->create_user();
@@ -303,14 +340,11 @@ final class privacy_test extends \core_privacy\tests\provider_testcase {
     }
 
     /**
-     * Every erasure entrypoint is context- and user-scoped and conservative for legacy data; a successful worker stays
-     * private in both plugin exports; orphans survive until system-context erasure.
+     * Single-user deletion removes shared and authored reports, only in approved contexts.
      */
-    public function test_erasure_worker_privacy_and_orphan_lifecycle(): void {
-        global $DB;
+    public function test_single_user_deletion(): void {
         $this->resetAfterTest();
 
-        // Single-user deletion removes shared and authored reports, only in approved contexts.
         $owner = $this->getDataGenerator()->create_user();
         $subject = $this->getDataGenerator()->create_user();
         $other = $this->getDataGenerator()->create_user();
@@ -351,8 +385,14 @@ final class privacy_test extends \core_privacy\tests\provider_testcase {
             $this->assert_log_unchanged($log);
         }
         $this->assertEqualsCanonicalizing([$othercontext->id], provider::get_contexts_for_userid($subject->id)->get_contextids());
+    }
 
-        // Batch deletion covers owners and mapped subjects without crossing context or user approvals.
+    /**
+     * Batch deletion covers owners and mapped subjects without crossing context or user approvals.
+     */
+    public function test_batch_deletion(): void {
+        $this->resetAfterTest();
+
         $owner = $this->getDataGenerator()->create_user();
         $subject = $this->getDataGenerator()->create_user();
         $secondsubject = $this->getDataGenerator()->create_user();
@@ -389,8 +429,14 @@ final class privacy_test extends \core_privacy\tests\provider_testcase {
         $this->assert_log_unchanged($unrelatedlog);
         $this->assert_log_unchanged($unapprovedlog);
         $this->assert_context_users($context, [$other->id]);
+    }
 
-        // Whole-context deletion also cleans unlinked and orphaned analysis logs, but no other component.
+    /**
+     * Whole-context deletion also cleans unlinked and orphaned analysis logs, but no other component.
+     */
+    public function test_whole_context_deletion(): void {
+        $this->resetAfterTest();
+
         $owner = $this->getDataGenerator()->create_user();
         $subject = $this->getDataGenerator()->create_user();
         $context = context_course::instance($this->getDataGenerator()->create_course()->id);
@@ -423,8 +469,14 @@ final class privacy_test extends \core_privacy\tests\provider_testcase {
         $this->assert_log_unchanged($unapprovedlog);
         $this->assert_log_unchanged($foreignlog);
         $this->assert_context_users($context, []);
+    }
 
-        // Empty approvals and unrelated users must not trigger a broad deletion or log wipe.
+    /**
+     * Empty approvals and unrelated users must not trigger a broad deletion or log wipe.
+     */
+    public function test_empty_approvals_delete_nothing(): void {
+        $this->resetAfterTest();
+
         $owner = $this->getDataGenerator()->create_user();
         $unrelateduser = $this->getDataGenerator()->create_user();
         $context = context_course::instance($this->getDataGenerator()->create_course()->id);
@@ -441,8 +493,14 @@ final class privacy_test extends \core_privacy\tests\provider_testcase {
         $this->assert_report_unchanged($report);
         $this->assert_log_unchanged($log);
         $this->assert_log_unchanged($legacylog);
+    }
 
-        // A legacy subject deletion wipes ambiguous logs only in that context, never modern sibling reports.
+    /**
+     * A legacy subject deletion wipes ambiguous logs only in that context, never modern sibling reports.
+     */
+    public function test_legacy_subject_deletion(): void {
+        $this->resetAfterTest();
+
         foreach ([false, true] as $batch) {
             $owner = $this->getDataGenerator()->create_user();
             $formerstudent = $this->getDataGenerator()->create_user();
@@ -478,8 +536,15 @@ final class privacy_test extends \core_privacy\tests\provider_testcase {
                 $this->assert_log_unchanged($log);
             }
         }
+    }
 
-        // A successful run stays private in both plugin exports, and orphans survive until system-context erasure.
+    /**
+     * A successful run stays private in both plugin exports, and orphans survive until system-context erasure.
+     */
+    public function test_successful_run_stays_private_in_exports(): void {
+        global $DB;
+        $this->resetAfterTest();
+
         $this->setAdminUser();
         require_once(__DIR__ . '/task/fixtures/request_provider.php');
 
@@ -560,8 +625,15 @@ final class privacy_test extends \core_privacy\tests\provider_testcase {
             $this->assertStringNotContainsString('PUPIL_SOURCE_TWO', json_encode($export));
             $this->assertSame($mode === 'individual' ? '<p>PUPIL_ASSESSMENT</p>' : null, $export->ai_result);
         }
+    }
 
-        // Orphans are retained, discovered and exported conservatively until system-context approval.
+    /**
+     * Orphans are retained, discovered and exported conservatively until system-context approval.
+     */
+    public function test_orphans_are_retained_until_system_erasure(): void {
+        global $DB;
+        $this->resetAfterTest();
+
         foreach (self::orphan_privacy_cases() as [$missing, $deletion]) {
             writer::reset();
             $owner = $this->getDataGenerator()->create_user();

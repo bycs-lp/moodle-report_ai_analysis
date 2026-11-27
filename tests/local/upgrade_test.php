@@ -54,12 +54,12 @@ use stdClass;
 #[Group('mebis')]
 final class upgrade_test extends \advanced_testcase {
     /**
-     * Installed schema supplies safe legacy defaults and backfills only course members, and identity discovery accepts
-     * validated identities and surviving authors while never widening to a scope's foreign course.
+     * Plugin metadata declares exactly the stored fields and the external AI service.
      */
-    public function test_schema_membership_backfill_and_identity_discovery(): void {
+    public function test_membership_backfill(): void {
         global $DB;
         $this->resetAfterTest();
+
         $generator = $this->getDataGenerator();
         $course = $generator->create_course();
         $othercourse = $generator->create_course();
@@ -131,8 +131,16 @@ final class upgrade_test extends \advanced_testcase {
         } catch (dml_write_exception $exception) {
             $this->assertInstanceOf(dml_write_exception::class, $exception);
         }
+    }
 
-        // Only existing positive IDs are accepted; arbitrary JSON and name-only matches are not identities.
+    /**
+     * Only existing positive IDs are accepted; arbitrary JSON and name-only matches are not identities.
+     */
+    public function test_only_existing_positive_ids_are_mapped(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+
         $course = $generator->create_course();
         $owner = $generator->create_user();
         $selected = $generator->create_user();
@@ -171,8 +179,16 @@ final class upgrade_test extends \advanced_testcase {
         $this->assertSame($report->ai_result, $stored->ai_result);
         $this->assertSame((int) FORMAT_MARKDOWN, (int) $stored->resultformat);
         $this->assertSame(1, (int) $stored->legacydata);
+    }
 
-        // Surviving forum authors and chat log owners remain candidates after unenrolment or source-context loss.
+    /**
+     * Surviving forum authors and chat log owners remain candidates after unenrolment or source-context loss.
+     */
+    public function test_surviving_authors_remain_candidates(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+
         $this->setAdminUser();
         $sourcecourse = $generator->create_course();
         $othercourse = $generator->create_course();
@@ -246,8 +262,16 @@ final class upgrade_test extends \advanced_testcase {
             }
         }
         $this->assertEquals($originallogs, $DB->get_records('local_ai_manager_request_log', null, 'id ASC'));
+    }
 
-        // A scope course ID cannot redirect membership discovery to another course.
+    /**
+     * A scope course ID cannot redirect membership discovery to another course.
+     */
+    public function test_scope_course_cannot_redirect_discovery(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+
         $conflictcourse = $generator->create_course();
         $conflictother = $generator->create_course();
         $conflictowner = $generator->create_user();
@@ -270,12 +294,12 @@ final class upgrade_test extends \advanced_testcase {
     }
 
     /**
-     * Scope text is canonicalised without widening; orphans and legacy generations preserve content; queue cleanup
-     * stays task-scoped and resumable.
+     * Plugin metadata declares exactly the stored fields and the external AI service.
      */
-    public function test_scope_content_and_queue_migration(): void {
-        global $CFG, $DB;
+    public function test_scope_normalisation(): void {
+        global $DB;
         $this->resetAfterTest();
+
         $generator = $this->getDataGenerator();
         $course = $this->getDataGenerator()->create_course();
         $context = context_course::instance($course->id);
@@ -390,8 +414,16 @@ final class upgrade_test extends \advanced_testcase {
             $legacyflag = (int) $DB->get_field('report_ai_analysis_reports', 'legacydata', ['id' => $reportid]);
             $this->assertSame(1, $legacyflag, $name);
         }
+    }
 
-        // Missing contexts/courses and non-course contexts do not justify erasure or reparenting.
+    /**
+     * Missing contexts/courses and non-course contexts do not justify erasure or reparenting.
+     */
+    public function test_missing_contexts_do_not_justify_erasure(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+
         $orphankinds = [
             'missing context' => 'context',
             'missing course' => 'course',
@@ -430,8 +462,16 @@ final class upgrade_test extends \advanced_testcase {
             $this->assertSame(1, (int) $stored->legacydata, $name);
             $this->assert_subjects($report->id, [$case['owner']->id, $case['subject']->id]);
         }
+    }
 
-        // Only pending/running statuses change; result text and historical metadata are not reset.
+    /**
+     * Only pending/running statuses change; result text and historical metadata are not reset.
+     */
+    public function test_only_active_statuses_change(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+
         $statuscourse = $generator->create_course();
         $statuscontext = context_course::instance($statuscourse->id);
         $statusowner = $generator->create_user();
@@ -468,8 +508,16 @@ final class upgrade_test extends \advanced_testcase {
             }
             $this->assertSame($expected, $actual, $name);
         }
+    }
 
-        // Repeating migration cannot overwrite existing attribution or add people enrolled after the migration.
+    /**
+     * Repeating migration cannot overwrite existing attribution or add people enrolled after the migration.
+     */
+    public function test_repeated_migration_keeps_attribution(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+
         $idemcourse = $generator->create_course();
         $idemcontext = context_course::instance($idemcourse->id);
         $idemowner = $generator->create_user();
@@ -496,9 +544,17 @@ final class upgrade_test extends \advanced_testcase {
         $this->assertEquals($maps, $DB->get_records('report_ai_analysis_users', ['reportid' => $idemreport->id], 'id ASC'));
         $this->assertEquals($existing, $DB->get_record('report_ai_analysis_users', ['id' => $existingid], '*', MUST_EXIST));
         $this->assert_subjects($idemreport->id, [$idemowner->id, $idemsubject->id]);
+    }
 
-        // Queue cleanup stays task-scoped and resumable: keyset cursors continue beyond the first bounded batch.
-        // Isolate this section's keyset counts from the reports migrated by the earlier blocks.
+    /**
+     * Queue cleanup stays task-scoped and resumable: keyset cursors continue beyond the first bounded batch.
+     * Isolate this section's keyset counts from the reports migrated by the earlier blocks.
+     */
+    public function test_queue_cleanup_is_resumable(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+
         $DB->delete_records('report_ai_analysis_users');
         $DB->delete_records('report_ai_analysis_reports');
         $DB->delete_records('task_adhoc');
@@ -525,8 +581,16 @@ final class upgrade_test extends \advanced_testcase {
         $this->assertSame($tasks[101], $cursor);
         $this->assertSame(0, upgrade::remove_legacy_tasks($cursor));
         $this->assertSame(0, $DB->count_records('task_adhoc'));
+    }
 
-        // Cleanup only removes obsolete plugin tasks, never running, positive-generation or foreign entries.
+    /**
+     * Cleanup only removes obsolete plugin tasks, never running, positive-generation or foreign entries.
+     */
+    public function test_cleanup_removes_only_obsolete_tasks(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $owner = $this->getDataGenerator()->create_user();
+
         $legacy = $this->queue_task($owner->id, ['reportid' => 10]);
         $zero = $this->queue_task($owner->id, ['reportid' => 10, 'runversion' => 0]);
         $malformed = $this->queue_task($owner->id, ['reportid' => 11]);
@@ -547,10 +611,18 @@ final class upgrade_test extends \advanced_testcase {
             $this->assertFalse($DB->record_exists('task_adhoc', ['id' => $taskid]));
         }
         $this->assertEquals($retained, $DB->get_records('task_adhoc', null, 'id ASC'));
+    }
 
-        // A core task lock protects even a queued row whose timestarted field has not yet been set.
-        // Use non-reentrant row locks for a deterministic single-process test on both database families.
-        // PostgreSQL advisory locks are reentrant across factory instances sharing one database connection.
+    /**
+     * A core task lock protects even a queued row whose timestarted field has not yet been set.
+     * Use non-reentrant row locks for a deterministic single-process test on both database families.
+     * PostgreSQL advisory locks are reentrant across factory instances sharing one database connection.
+     */
+    public function test_core_task_lock_protects_queued_rows(): void {
+        global $CFG, $DB;
+        $this->resetAfterTest();
+        $owner = $this->getDataGenerator()->create_user();
+
         $CFG->lock_factory = db_record_lock_factory::class;
         $lockedtask = $this->queue_task($owner->id, ['reportid' => 10]);
         $factory = lock_config::get_lock_factory('cron');
