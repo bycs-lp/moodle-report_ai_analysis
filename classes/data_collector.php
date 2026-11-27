@@ -27,6 +27,9 @@ namespace report_ai_analysis;
 
 use core\di;
 use core_text;
+use report_ai_analysis\exception\no_data_exception;
+use report_ai_analysis\exception\source_exception;
+use report_ai_analysis\exception\source_forbidden_exception;
 use report_ai_analysis\local\provider\base_provider;
 use report_ai_analysis\local\provider\provider_factory;
 
@@ -88,22 +91,10 @@ class data_collector {
         try {
             return $this->collect_sources();
         } catch (\Throwable $exception) {
-            if (
-                $exception instanceof \moodle_exception && in_array(
-                    $exception->errorcode,
-                    ['error_no_data', 'error_source_forbidden', 'error_source_failed'],
-                    true
-                )
-            ) {
+            if ($exception instanceof source_exception) {
                 throw $exception;
             }
-            throw new \moodle_exception(
-                'error_source_failed',
-                'report_ai_analysis',
-                '',
-                null,
-                'Source collection: ' . $exception->getMessage() . "\n" . ($exception->debuginfo ?? '')
-            );
+            throw source_exception::wrap('Source collection', $exception);
         }
     }
 
@@ -126,8 +117,7 @@ class data_collector {
         $providers = $this->providerfactory->get_all_providers($this->scopebuilder, $this->maxrecords);
 
         if (empty($providers)) {
-            $error = $sources ? 'error_source_failed' : 'error_no_data';
-            throw new \moodle_exception($error, 'report_ai_analysis');
+            throw $sources ? new source_exception() : new no_data_exception();
         }
         foreach ($providers as $provider) {
             $this->collectedproviders[$provider::get_type()] = get_class($provider);
@@ -138,13 +128,7 @@ class data_collector {
                 $handled = $provider->handles_source($source) || $handled;
             }
             if (!$handled) {
-                throw new \moodle_exception(
-                    'error_source_failed',
-                    'report_ai_analysis',
-                    '',
-                    null,
-                    'No available provider for selected source ' . $source
-                );
+                throw new source_exception('No available provider for selected source ' . $source);
             }
         }
 
@@ -171,31 +155,19 @@ class data_collector {
                     $alldata[$providertype] = $data;
                 }
             } catch (\Throwable $exception) {
-                if ($exception instanceof \moodle_exception && $exception->errorcode === 'error_source_forbidden') {
+                if ($exception instanceof source_forbidden_exception) {
                     throw $exception;
                 }
-                throw new \moodle_exception(
-                    'error_source_failed',
-                    'report_ai_analysis',
-                    '',
-                    null,
-                    get_class($provider) . ': ' . $exception->getMessage() . "\n" . ($exception->debuginfo ?? '')
-                );
+                throw source_exception::wrap(get_class($provider), $exception);
             }
         }
 
         // Check if any data was collected.
         if (empty($alldata)) {
             if ($this->truncated) {
-                throw new \moodle_exception(
-                    'error_source_failed',
-                    'report_ai_analysis',
-                    '',
-                    null,
-                    'The source scan safety limit was reached before any in-scope data could be included'
-                );
+                throw new source_exception('The source scan safety limit was reached before any in-scope data could be included');
             }
-            throw new \moodle_exception('error_no_data', 'report_ai_analysis');
+            throw new no_data_exception();
         }
 
         return $alldata;
@@ -232,13 +204,7 @@ class data_collector {
             try {
                 $formatted = $providerclass::format_for_ai($data[$type]);
             } catch (\Throwable $exception) {
-                throw new \moodle_exception(
-                    'error_source_failed',
-                    'report_ai_analysis',
-                    '',
-                    null,
-                    $type . ' formatting: ' . $exception->getMessage() . "\n" . ($exception->debuginfo ?? '')
-                );
+                throw source_exception::wrap($type . ' formatting', $exception);
             }
             if ($formatted !== '') {
                 $output[] = $formatted;
@@ -364,13 +330,7 @@ class data_collector {
                 continue;
             }
             if (!isset($providers[$type])) {
-                throw new \moodle_exception(
-                    'error_source_failed',
-                    'report_ai_analysis',
-                    '',
-                    null,
-                    'No implementation for collected source ' . $type
-                );
+                throw new source_exception('No implementation for collected source ' . $type);
             }
             $result[$type] = $providers[$type];
         }

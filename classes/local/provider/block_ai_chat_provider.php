@@ -19,6 +19,8 @@ namespace report_ai_analysis\local\provider;
 use core\context;
 use core\di;
 use core_text;
+use report_ai_analysis\exception\source_exception;
+use report_ai_analysis\exception\source_forbidden_exception;
 use report_ai_analysis\local\ai_log_provider;
 use report_ai_analysis\scope_builder;
 
@@ -103,7 +105,7 @@ class block_ai_chat_provider extends base_provider {
             if (!has_capability('local/ai_manager:viewprompts', $context)) {
                 $foreignusers = array_diff($userids, [$USER->id]);
                 if ($foreignusers && $this->scopebuilder->get_sources_in_scope()) {
-                    throw new \moodle_exception('error_source_forbidden', 'report_ai_analysis');
+                    throw new source_forbidden_exception();
                 }
                 $userids = array_values(array_intersect($userids, [$USER->id]));
             }
@@ -185,13 +187,7 @@ class block_ai_chat_provider extends base_provider {
                 $limit
             );
         } catch (\Throwable $exception) {
-            throw new \moodle_exception(
-                'error_source_failed',
-                'report_ai_analysis',
-                '',
-                null,
-                'block_ai_chat log retrieval: ' . $exception->getMessage() . "\n" . ($exception->debuginfo ?? '')
-            );
+            throw source_exception::wrap('block_ai_chat log retrieval', $exception);
         }
     }
 
@@ -242,13 +238,7 @@ class block_ai_chat_provider extends base_provider {
         try {
             $response = $this->ailogprovider->format_purpose_output('chat', $entry->promptcompletion);
         } catch (\Throwable $exception) {
-            throw new \moodle_exception(
-                'error_source_failed',
-                'report_ai_analysis',
-                '',
-                null,
-                'block_ai_chat output formatting: ' . $exception->getMessage() . "\n" . ($exception->debuginfo ?? '')
-            );
+            throw source_exception::wrap('block_ai_chat output formatting', $exception);
         }
         foreach (['user' => $entry->prompttext, 'assistant' => $response] as $role => $content) {
             $format = $role === 'user' ? FORMAT_PLAIN : FORMAT_HTML;

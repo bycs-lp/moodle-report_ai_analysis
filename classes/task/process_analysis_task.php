@@ -37,6 +37,12 @@ use html_writer;
 use local_ai_manager\local\prompt_response;
 use report_ai_analysis\data_collector;
 use report_ai_analysis\error_info;
+use report_ai_analysis\exception\analysis_exception;
+use report_ai_analysis\exception\no_data_exception;
+use report_ai_analysis\exception\retryable_exception;
+use report_ai_analysis\exception\source_exception;
+use report_ai_analysis\exception\source_forbidden_exception;
+use report_ai_analysis\exception\task_changed_exception;
 use report_ai_analysis\local\ai_log_provider;
 use report_ai_analysis\local\ai_request_provider;
 use report_ai_analysis\local\forum_vault_provider;
@@ -241,7 +247,7 @@ class process_analysis_task extends adhoc_task {
                     );
                     foreach ($results as $userid => $result) {
                         if (!isset($users[$userid])) {
-                            throw new \moodle_exception('error_source_forbidden', 'report_ai_analysis');
+                            throw new source_forbidden_exception();
                         }
                         $mapping = $DB->get_record(
                             'report_ai_analysis_users',
@@ -339,11 +345,11 @@ class process_analysis_task extends adhoc_task {
                 (int) $report->retry_count !== (int) $run->retry_count ||
             !(report_status::tryFrom((string) $report->status)?->is_active())
         ) {
-            throw new \moodle_exception('error_task_changed', 'report_ai_analysis');
+            throw new task_changed_exception();
         }
         foreach (['contextid', 'userid', 'action', 'scope_details', 'prompt'] as $field) {
             if (isset($run->{$field}) && (string) $run->{$field} !== (string) $report->{$field}) {
-                throw new \moodle_exception('error_task_changed', 'report_ai_analysis');
+                throw new task_changed_exception();
             }
         }
         return $report;
@@ -402,17 +408,11 @@ class process_analysis_task extends adhoc_task {
         try {
             $scope = scope_builder::from_json($report->scope_details);
         } catch (Throwable $exception) {
-            throw new \moodle_exception('error_source_forbidden', 'report_ai_analysis', '', null, $exception->getMessage());
+            throw new source_forbidden_exception($exception->getMessage());
         }
         $context = context::instance_by_id($report->contextid);
         if ($context->contextlevel !== CONTEXT_COURSE || (int) $context->instanceid !== $scope->get_course_in_scope()) {
-            throw new \moodle_exception(
-                'error_source_forbidden',
-                'report_ai_analysis',
-                '',
-                null,
-                'Stored scope does not belong to the report course'
-            );
+            throw new source_forbidden_exception('Stored scope does not belong to the report course');
         }
         return $scope;
     }
@@ -441,13 +441,7 @@ class process_analysis_task extends adhoc_task {
             } else if ($type === 'block_ai_chat') {
                 $this->assert_chat_snapshot($scope, $rows);
             } else {
-                throw new \moodle_exception(
-                    'error_source_failed',
-                    'report_ai_analysis',
-                    '',
-                    null,
-                    'No snapshot validator for source ' . $type
-                );
+                throw new source_exception('No snapshot validator for source ' . $type);
             }
         }
         $this->assert_actor_access($this->get_current_report($run));
@@ -474,11 +468,11 @@ class process_analysis_task extends adhoc_task {
                     !in_array($forum->get_course_module_record()->id, $cmids) ||
                     $forum->get_course_id() !== $scope->get_course_in_scope()
             ) {
-                throw new \moodle_exception('error_source_forbidden', 'report_ai_analysis');
+                throw new source_forbidden_exception();
             }
             $manager = $adapter->get_capability_manager($forum);
             if (!$manager->can_view_discussions($USER) || !$manager->can_view_discussion($USER, $discussion)) {
-                throw new \moodle_exception('error_source_forbidden', 'report_ai_analysis');
+                throw new source_forbidden_exception();
             }
             $participants = $this->get_participants($scope, $forum->get_context());
             $posts = [];
@@ -503,7 +497,7 @@ class process_analysis_task extends adhoc_task {
                             $post->get_time_created() !== (int) $original['created'] ||
                             $post->get_time_modified() !== (int) $original['timemodified']
                     ) {
-                        throw new \moodle_exception('error_source_forbidden', 'report_ai_analysis');
+                        throw new source_forbidden_exception();
                     }
                 }
             }
@@ -544,7 +538,7 @@ class process_analysis_task extends adhoc_task {
             $contextid = (int) $row['contextid'];
             $userid = (int) $row['userid'];
             if (!in_array($contextid, $contexts)) {
-                throw new \moodle_exception('error_source_forbidden', 'report_ai_analysis');
+                throw new source_forbidden_exception();
             }
             $context = context::instance_by_id($contextid);
             if (
@@ -552,13 +546,13 @@ class process_analysis_task extends adhoc_task {
                     (!has_capability('local/ai_manager:viewprompts', $context) ||
                     ($row['canviewdates'] && !has_capability('local/ai_manager:viewpromptsdates', $context))))
             ) {
-                throw new \moodle_exception('error_source_forbidden', 'report_ai_analysis');
+                throw new source_forbidden_exception();
             }
             // Legacy item-less threads use request ID as their display ID, so do not filter by it.
             $key = $contextid . ':' . $userid;
             if (!isset($authorentries[$key])) {
                 if ($remaining <= 0) {
-                    throw new \moodle_exception('error_source_failed', 'report_ai_analysis');
+                    throw new source_exception();
                 }
                 $authorentries[$key] = $adapter->get_log_entries(
                     'block_ai_chat',
@@ -577,13 +571,7 @@ class process_analysis_task extends adhoc_task {
             foreach ($row['messages'] as $message) {
                 $entry = $entries[$message['requestid']] ?? null;
                 if (!$entry && $windowfull[$key]) {
-                    throw new \moodle_exception(
-                        'error_source_failed',
-                        'report_ai_analysis',
-                        '',
-                        null,
-                        'Captured chat request is outside the bounded verification window'
-                    );
+                    throw new source_exception('Captured chat request is outside the bounded verification window');
                 }
                 if (
                     !$entry || !empty($entry->deleted) || (int) $entry->userid !== $userid ||
@@ -592,7 +580,7 @@ class process_analysis_task extends adhoc_task {
                         (!empty($timerange->start) && $entry->timecreated < $timerange->start) ||
                         (!empty($timerange->end) && $entry->timecreated > $timerange->end)
                 ) {
-                    throw new \moodle_exception('error_source_forbidden', 'report_ai_analysis');
+                    throw new source_forbidden_exception();
                 }
                 $content = $message['role'] === 'user' ? $entry->prompttext :
                     $adapter->format_purpose_output('chat', $entry->promptcompletion);
@@ -600,7 +588,7 @@ class process_analysis_task extends adhoc_task {
                     $content !== $message['content'] ||
                         (isset($message['timestamp']) && (int) $entry->timecreated !== $message['timestamp'])
                 ) {
-                    throw new \moodle_exception('error_source_forbidden', 'report_ai_analysis');
+                    throw new source_forbidden_exception();
                 }
             }
         }
@@ -619,13 +607,7 @@ class process_analysis_task extends adhoc_task {
             ['options' => ['min_range' => 1]]
         );
         if ($limit === false) {
-            throw new \moodle_exception(
-                'error_source_failed',
-                'report_ai_analysis',
-                '',
-                null,
-                'Invalid max_records_per_analysis: a positive integer is required'
-            );
+            throw new source_exception('Invalid max_records_per_analysis: a positive integer is required');
         }
         return min($limit, base_provider::HARD_RECORD_LIMIT);
     }
@@ -665,7 +647,7 @@ class process_analysis_task extends adhoc_task {
     private function prepare_sources(array $userdata, int $budget, bool &$truncated): array {
         $userdata = array_filter($userdata, static fn(string $text): bool => trim($text) !== '');
         if (!$userdata) {
-            throw new \moodle_exception('error_no_data', 'report_ai_analysis');
+            throw new no_data_exception();
         }
         $marker = "\n" . get_string('export_truncated', 'report_ai_analysis');
         foreach ($userdata as &$text) {
@@ -725,7 +707,7 @@ class process_analysis_task extends adhoc_task {
             }
         }
         if (trim($text) === '') {
-            throw new \moodle_exception('error_no_data', 'report_ai_analysis');
+            throw new no_data_exception();
         }
         return [$text, $included];
     }
@@ -854,19 +836,16 @@ class process_analysis_task extends adhoc_task {
      */
     private function get_response_html(prompt_response $response, context $context): string {
         if ($response->get_code() !== 200) {
-            throw new \moodle_exception(
-                $this->get_response_error_code($response),
-                'report_ai_analysis',
-                '',
-                null,
-                $response->get_errormessage() . "\n" . $response->get_debuginfo()
-            );
+            $code = $this->get_response_error_code($response);
+            $details = $response->get_errormessage() . "\n" . $response->get_debuginfo();
+            throw in_array($code, retryable_exception::ERROR_CODES, true) ?
+                new retryable_exception($code, $details) : new analysis_exception($code, $details);
         }
         $html = format_text($response->get_content(), FORMAT_HTML, [
             'context' => $context, 'clean' => true, 'trusted' => false, 'filter' => false, 'para' => false,
         ]);
         if (preg_match('/[^\s\p{Z}\x{200B}\x{FEFF}]/u', html_to_text($html, 0, false)) !== 1) {
-            throw new \moodle_exception('error_empty_response', 'report_ai_analysis');
+            throw new analysis_exception('error_empty_response');
         }
         return $html;
     }
@@ -983,11 +962,7 @@ class process_analysis_task extends adhoc_task {
      * @return bool Whether retrying is explicitly allowed
      */
     private function is_retryable_error(Throwable $exception): bool {
-        return $exception instanceof \moodle_exception && in_array(
-            $exception->errorcode,
-            ['error_api_timeout', 'error_api_connection_error', 'error_rate_limit'],
-            true
-        );
+        return $exception instanceof retryable_exception;
     }
 
     /**
@@ -997,7 +972,7 @@ class process_analysis_task extends adhoc_task {
      * @return bool Whether the run was superseded
      */
     private function is_obsolete(Throwable $exception): bool {
-        return $exception instanceof \moodle_exception && $exception->errorcode === 'error_task_changed';
+        return $exception instanceof task_changed_exception;
     }
 
     /**

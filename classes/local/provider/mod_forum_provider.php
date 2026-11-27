@@ -22,6 +22,7 @@ use mod_forum\local\entities\forum;
 use mod_forum\local\entities\post;
 use mod_forum\local\managers\capability;
 use moodle_database;
+use report_ai_analysis\exception\source_forbidden_exception;
 use report_ai_analysis\local\forum_vault_provider;
 use report_ai_analysis\scope_builder;
 
@@ -123,7 +124,7 @@ class mod_forum_provider extends base_provider {
             $manager = $this->forumvaultprovider->get_capability_manager($forum);
             if (!$manager->can_view_discussions($USER)) {
                 if ($this->scopebuilder->get_sources_in_scope()) {
-                    throw new \moodle_exception('error_source_forbidden', 'report_ai_analysis');
+                    throw new source_forbidden_exception();
                 }
                 continue;
             }

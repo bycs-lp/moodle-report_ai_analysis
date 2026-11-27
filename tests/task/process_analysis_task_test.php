@@ -32,6 +32,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use report_ai_analysis\data_collector;
 use report_ai_analysis\error_info;
+use report_ai_analysis\exception\retryable_exception;
 use report_ai_analysis\local\ai_log_provider;
 use report_ai_analysis\local\ai_request_provider;
 use report_ai_analysis\local\provider\provider_factory;
@@ -551,6 +552,7 @@ final class process_analysis_task_test extends \advanced_testcase {
                 'terms' => new \moodle_exception('error_terms_not_accepted', 'report_ai_analysis'),
                 'source' => new \moodle_exception('error_source_failed', 'report_ai_analysis', '', null, 'timeout connection'),
                 'coding' => new \coding_exception('timeout connection rate limit too long'),
+                'untyped transient code' => new \moodle_exception('error_api_timeout', 'report_ai_analysis'),
                 default => new \RuntimeException('timeout connection rate limit temporarily unavailable too long'),
             };
         };
@@ -572,6 +574,7 @@ final class process_analysis_task_test extends \advanced_testcase {
             'purpose unavailable' => ['purpose', 'error_purposenotconfigured'],
             'consent' => ['terms', 'error_terms_not_accepted'],
             'source timeout is not a connector timeout' => ['source', 'error_source_failed'],
+            'only the typed exception is transient' => ['untyped transient code', 'error_api_timeout'],
         ];
     }
 
@@ -1761,7 +1764,7 @@ final class process_analysis_task_test extends \advanced_testcase {
         $s = $this->scenario();
         set_config('retry_on_failure', 1, 'report_ai_analysis');
         $s->provider->onrequest = static function () use ($code): prompt_response {
-            throw new \moodle_exception($code, 'report_ai_analysis');
+            throw new retryable_exception($code);
         };
         $before = time();
         $s->task->execute();
@@ -1791,7 +1794,7 @@ final class process_analysis_task_test extends \advanced_testcase {
         $s->provider->onrequest = function (array $request, int $number) use ($s): prompt_response {
             if ($number === 2) {
                 $this->suspend_enrolment($s, (int) $s->teacher->id);
-                throw new \moodle_exception('error_api_timeout', 'report_ai_analysis');
+                throw new retryable_exception('error_api_timeout');
             }
             return request_provider::success('<p>First result</p>');
         };

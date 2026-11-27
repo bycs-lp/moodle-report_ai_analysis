@@ -18,6 +18,7 @@ namespace report_ai_analysis\local\provider;
 
 use cache;
 use core_component;
+use report_ai_analysis\exception\source_exception;
 use report_ai_analysis\scope_builder;
 use report_ai_analysis\source_registry;
 
@@ -84,13 +85,7 @@ class provider_factory {
                     $providers[] = $classname;
                 }
             } catch (\Throwable $exception) {
-                throw new \moodle_exception(
-                    'error_source_failed',
-                    'report_ai_analysis',
-                    '',
-                    null,
-                    $classname::get_type() . ': ' . $exception->getMessage() . "\n" . ($exception->debuginfo ?? '')
-                );
+                throw source_exception::wrap($classname::get_type(), $exception);
             }
         }
         return $providers;

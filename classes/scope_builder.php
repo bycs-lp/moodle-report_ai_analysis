@@ -29,6 +29,7 @@ use cache;
 use core\context;
 use core\context\course as course_context;
 use moodle_database;
+use report_ai_analysis\exception\source_forbidden_exception;
 
 /**
  * Builds scope definitions for AI analysis.
@@ -388,13 +389,13 @@ class scope_builder {
         foreach ($this->get_sources_in_scope() as $source) {
             if (str_starts_with($source, 'forum_')) {
                 if (!isset($legacy[$source])) {
-                    throw new \moodle_exception('error_source_forbidden', 'report_ai_analysis');
+                    throw new source_forbidden_exception();
                 }
                 $selected[] = $legacy[$source];
             }
         }
         if (array_diff($selected, $allowed)) {
-            throw new \moodle_exception('error_source_forbidden', 'report_ai_analysis');
+            throw new source_forbidden_exception();
         }
         return array_values(array_unique($selected));
     }
@@ -443,7 +444,7 @@ class scope_builder {
         }
         $selected = $this->extract_ids_by_prefix('block_');
         if (array_diff($selected, $allowed)) {
-            throw new \moodle_exception('error_source_forbidden', 'report_ai_analysis');
+            throw new source_forbidden_exception();
         }
         return array_values(array_unique($selected));
     }

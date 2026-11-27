@@ -61,6 +61,7 @@ $content = $format === 'json' ? $exporter->get_json() : $exporter->get_html($PAG
     'objectid' => $report->id,
     'other' => ['format' => $format],
 ])->trigger();
-$filename = clean_filename($report->title . '_' . userdate(\core\di::get(\core\clock::class)->time(), '%Y-%m-%d_%H-%M-%S') . '.' . $format);
+$timestamp = userdate(\core\di::get(\core\clock::class)->time(), '%Y-%m-%d_%H-%M-%S');
+$filename = clean_filename($report->title . '_' . $timestamp . '.' . $format);
 $mimetype = $format === 'json' ? 'application/json' : 'text/html';
 send_file($content, $filename, 0, 0, true, true, $mimetype);

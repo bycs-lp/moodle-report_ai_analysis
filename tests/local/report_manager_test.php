@@ -147,7 +147,8 @@ final class report_manager_test extends \advanced_testcase {
         foreach (['error_ai_request', 'error_purposenotconfigured', 'error_terms_not_accepted'] as $code) {
             $this->assertTrue(report_manager::is_availability_error(new \moodle_exception($code, 'report_ai_analysis')));
         }
-        $this->assertFalse(report_manager::is_availability_error(new \moodle_exception('error_prompt_too_short', 'report_ai_analysis')));
+        $invalid = new \moodle_exception('error_prompt_too_short', 'report_ai_analysis');
+        $this->assertFalse(report_manager::is_availability_error($invalid));
         $this->assertFalse(report_manager::is_availability_error(new \moodle_exception('error_ai_request', 'local_ai_manager')));
         $this->assertFalse(report_manager::is_availability_error(new \coding_exception('error_ai_request')));
     }
