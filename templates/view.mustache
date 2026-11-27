@@ -1,0 +1,277 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template report_ai_analysis/view
+
+    View page template for single AI analysis report.
+
+    Context variables required for this template:
+    * title - Report title
+    * status - Report status code
+    * statustext - Human readable status
+    * statusbadgeclass - CSS class for status badge
+    * contextname - Name of the context
+    * timecreated - Creation timestamp
+    * creator - Name of creator
+    * scopeitems - List of plain label/value pairs describing the scope
+    * prompt - AI prompt text
+    * haveresult - Whether analysis has result
+    * airesult - AI analysis result (HTML)
+    * resultrestricted - Whether individual results are withheld from this viewer
+    * aimodel - AI model used
+    * duration - Processing duration
+    * tokenusage - Tokens used
+    * retries - Number of retries
+    * timecompleted - Completion timestamp
+    * haserror - Whether there was an error
+    * errorcode - Error code
+    * errormessage - Error message
+    * canviewrawdata - Whether user can view raw data
+    * rawdata - Raw source text, escaped by the template
+    * truncated - Whether the source/prompt budget limited the analysis
+    * canexport - Whether the report is completed or failed
+    * aiactionsdisabled - Whether AI-dependent actions are currently unavailable
+    * canedit - Whether user can edit
+    * canrerun - Whether user can rerun
+    * candelete - Whether user can delete
+    * editurl - URL to edit
+    * rerunurl - URL to rerun
+    * deleteurl - URL to delete
+    * exportjsonurl - URL to export as JSON
+    * exporthtmlurl - URL to export as HTML
+    * indexurl - URL back to index
+
+    Example context (json):
+    {
+        "title": "Course Activity Analysis",
+        "status": "completed",
+        "statustext": "Completed",
+        "statusbadgeclass": "badge text-bg-success",
+        "contextname": "Introduction to AI (Course)",
+        "timecreated": "2025-01-15 10:30",
+        "creator": "John Doe",
+        "scopeitems": [{"label": "Data sources", "value": "2"}],
+        "prompt": "Analyze student engagement patterns",
+        "haveresult": true,
+        "resultrestricted": false,
+        "airesult": "<p>Analysis results...</p>",
+        "aimodel": "gpt-4",
+        "duration": "5.2s",
+        "tokenusage": "1500 tokens",
+        "retries": "0",
+        "timecompleted": "2025-01-15 10:35",
+        "haserror": false,
+        "errorcode": "",
+        "errormessage": "",
+        "canviewrawdata": true,
+        "canexport": true,
+        "rawdata": "{\"data\": \"value\"}",
+        "canedit": true,
+        "canrerun": true,
+        "candelete": true,
+        "editurl": "/report/ai_analysis/create.php?reportid=123&courseid=42",
+        "rerunurl": "/report/ai_analysis/rerun.php?id=123",
+        "deleteurl": "/report/ai_analysis/view.php?id=123&action=delete",
+        "exportjsonurl": "/report/ai_analysis/export.php?id=123&format=json",
+        "exporthtmlurl": "/report/ai_analysis/export.php?id=123&format=html",
+        "indexurl": "/report/ai_analysis/index.php?courseid=42"
+    }
+}}
+
+<div class="report-ai-analysis-view">
+    <div class="mb-3">
+        <a href="{{indexurl}}" class="btn btn-secondary">
+            &larr; {{#str}}back{{/str}}
+        </a>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">
+            {{#title}}
+            <h3 class="mb-0">{{title}}</h3>
+            {{/title}}
+            <span class="{{statusbadgeclass}}">{{statustext}}</span>
+        </div>
+        <div class="card-body">
+            <dl class="row">
+                <dt class="col-sm-3">{{#str}}status, report_ai_analysis{{/str}}</dt>
+                <dd class="col-sm-9">{{statustext}}</dd>
+
+                <dt class="col-sm-3">{{#str}}coursename, report_ai_analysis{{/str}}</dt>
+                <dd class="col-sm-9">{{contextname}}</dd>
+
+                <dt class="col-sm-3">{{#str}}created, report_ai_analysis{{/str}}</dt>
+                <dd class="col-sm-9">{{timecreated}}</dd>
+
+                <dt class="col-sm-3">{{#str}}report_creator, report_ai_analysis{{/str}}</dt>
+                <dd class="col-sm-9">{{creator}}</dd>
+
+                <dt class="col-sm-3">{{#str}}scope, report_ai_analysis{{/str}}</dt>
+                <dd class="col-sm-9">
+                    <ul class="mb-0 report-ai-analysis-scope">
+                        {{#scopeitems}}
+                        <li><strong>{{label}}</strong>: {{value}}</li>
+                        {{/scopeitems}}
+                        {{^scopeitems}}<li>-</li>{{/scopeitems}}
+                    </ul>
+                </dd>
+            </dl>
+        </div>
+    </div>
+
+    {{#isprocessing}}
+    <div class="alert alert-info">{{#str}}cancelwarning, report_ai_analysis{{/str}}</div>
+    {{/isprocessing}}
+    {{#truncated}}
+    <div class="alert alert-warning">{{#str}}analysis_truncated, report_ai_analysis{{/str}}</div>
+    {{/truncated}}
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <h4>{{#str}}prompt, report_ai_analysis{{/str}}</h4>
+        </div>
+        <div class="card-body">
+            <div class="prompt-text">{{{prompt}}}</div>
+        </div>
+    </div>
+
+    {{#haveresult}}
+    <div class="card mb-3">
+        <div class="card-header">
+            <h4>{{#str}}analysis_result, report_ai_analysis{{/str}}</h4>
+        </div>
+        <div class="card-body">
+            <div data-region="ai-result-warning" class="mb-3">
+                {{> local_ai_manager/ai_info_warning }}
+            </div>
+            <div class="ai-result">{{{airesult}}}</div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <h5>{{#str}}metadata, report_ai_analysis{{/str}}</h5>
+        </div>
+        <div class="card-body">
+            <dl class="row">
+                <dt class="col-sm-3">{{#str}}aimodel, report_ai_analysis{{/str}}</dt>
+                <dd class="col-sm-9">{{aimodel}}</dd>
+
+                <dt class="col-sm-3">{{#str}}duration, report_ai_analysis{{/str}}</dt>
+                <dd class="col-sm-9">{{duration}}</dd>
+
+                <dt class="col-sm-3">{{#str}}tokenusage, report_ai_analysis{{/str}}</dt>
+                <dd class="col-sm-9">{{tokenusage}}</dd>
+
+                <dt class="col-sm-3">{{#str}}retries, report_ai_analysis{{/str}}</dt>
+                <dd class="col-sm-9">{{retries}}</dd>
+
+                <dt class="col-sm-3">{{#str}}timecompleted, report_ai_analysis{{/str}}</dt>
+                <dd class="col-sm-9">{{timecompleted}}</dd>
+            </dl>
+        </div>
+    </div>
+    {{/haveresult}}
+
+    {{#resultrestricted}}
+    <div class="alert alert-info">{{#str}}result_restricted, report_ai_analysis{{/str}}</div>
+    {{/resultrestricted}}
+
+    {{^haveresult}}
+    {{#status}}
+    <div class="card mb-3">
+        <div class="card-body">
+            <p>{{#str}}aimodel, report_ai_analysis{{/str}}: {{aimodel}}</p>
+        </div>
+    </div>
+    {{/status}}
+    {{/haveresult}}
+
+    {{#haserror}}
+    <div class="alert alert-danger">
+        <h5>{{#str}}error, moodle{{/str}}</h5>
+        <p>{{errormessage}}</p>
+        {{#haserrordetails}}
+        <p><strong>{{#str}}debuginfo, debug{{/str}}:</strong></p>
+        <pre class="mb-0">{{errordetails}}</pre>
+        {{/haserrordetails}}
+        {{#canacceptaiterms}}
+        <a href="{{acceptaitermsurl}}" class="alert-link">{{#str}}acceptaiterms, report_ai_analysis{{/str}}</a>
+        {{/canacceptaiterms}}
+    </div>
+    {{/haserror}}
+
+    {{#canviewrawdata}}
+    {{#rawdata}}
+    <div class="card mb-3">
+        <div class="card-header">
+            <h5>{{#str}}raw_data, report_ai_analysis{{/str}}</h5>
+        </div>
+        <div class="card-body">
+            <pre class="raw-data">{{rawdata}}</pre>
+        </div>
+    </div>
+    {{/rawdata}}
+    {{/canviewrawdata}}
+
+    {{#aiactionsdisabled}}
+    <div class="alert alert-warning">{{{availabilitymessage}}}</div>
+    {{/aiactionsdisabled}}
+    <div class="mb-3">
+        <div class="btn-group" role="group">
+            {{#canedit}}
+            {{^aiactionsdisabled}}
+            <a href="{{editurl}}" class="btn btn-primary">
+                {{#str}}edit, report_ai_analysis{{/str}}
+            </a>
+            {{/aiactionsdisabled}}
+            {{#aiactionsdisabled}}
+            <button type="button" class="btn btn-primary" disabled>{{#str}}edit, report_ai_analysis{{/str}}</button>
+            {{/aiactionsdisabled}}
+            {{/canedit}}
+            {{#canrerun}}
+            {{^aiactionsdisabled}}
+            <a href="{{rerunurl}}" class="btn btn-warning">
+                {{#str}}rerun, report_ai_analysis{{/str}}
+            </a>
+            {{/aiactionsdisabled}}
+            {{#aiactionsdisabled}}
+            <button type="button" class="btn btn-warning" disabled>{{#str}}rerun, report_ai_analysis{{/str}}</button>
+            {{/aiactionsdisabled}}
+            {{/canrerun}}
+            {{#cancancel}}
+            <a href="{{cancelurl}}" class="btn btn-warning">{{#str}}cancel, report_ai_analysis{{/str}}</a>
+            {{/cancancel}}
+            {{#candelete}}
+            <a href="{{deleteurl}}" class="btn btn-danger" id="delete-report-btn" role="button">
+                {{#str}}delete, report_ai_analysis{{/str}}
+            </a>
+            {{/candelete}}
+        </div>
+
+        {{#canexport}}
+        <div class="btn-group ms-2" role="group">
+            <a href="{{exportjsonurl}}" class="btn btn-secondary">
+                {{#pix}} t/download, core {{/pix}} {{#str}}exportjson, report_ai_analysis{{/str}}
+            </a>
+            <a href="{{exporthtmlurl}}" class="btn btn-secondary">
+                {{#pix}} f/text, core {{/pix}} {{#str}}exporthtml, report_ai_analysis{{/str}}
+            </a>
+        </div>
+        {{/canexport}}
+    </div>
+</div>
