@@ -16,6 +16,7 @@
 
 namespace report_ai_analysis\task;
 
+use core\di;
 use core\task\manager as task_manager;
 use local_ai_manager\local\prompt_response;
 use local_ai_manager\local\usage;
@@ -278,7 +279,7 @@ final class process_analysis_task_success_test extends analysis_task_testcase {
 
         $s = $this->scenario();
         $original = $this->report($s);
-        $id = report_manager::save((object) [
+        $id = di::get(report_manager::class)->save((object) [
             'title' => 'Manager-created task', 'prompt' => 'Analyse the selected participant contributions',
         ], $s->scope);
         $s->report = $DB->get_record('report_ai_analysis_reports', ['id' => $id], '*', MUST_EXIST);

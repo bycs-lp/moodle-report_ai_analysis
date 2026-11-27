@@ -19,6 +19,7 @@ require_once(__DIR__ . '/../../../../lib/behat/behat_base.php');
 
 use Behat\Gherkin\Node\TableNode;
 use Behat\Mink\Exception\ExpectationException;
+use core\di;
 use local_ai_manager\base_purpose;
 use local_ai_manager\local\config_manager;
 use local_ai_manager\local\connector_factory;
@@ -164,7 +165,7 @@ class behat_report_ai_analysis extends behat_base {
         $courseid = (int) $DB->get_field('course', 'id', ['shortname' => $course], MUST_EXIST);
         $this->with_user($this->user_id($username), function () use ($data, $courseid, $title): void {
             $scope = $this->make_scope($courseid, $data);
-            $id = report_manager::save((object) ['title' => $title, 'prompt' => $data['prompt']], $scope);
+            $id = di::get(report_manager::class)->save((object) ['title' => $title, 'prompt' => $data['prompt']], $scope);
             $this->reportids[$title] = $id;
         }, $courseid);
     }
@@ -331,11 +332,11 @@ class behat_report_ai_analysis extends behat_base {
         $reportid = (int) $this->get_report($title)->id;
         $this->run_task($title, 200, '<p>Stale result must not survive</p>', static function () use ($reportid, $action): void {
             if ($action === 'delete') {
-                report_manager::delete($reportid);
+                di::get(report_manager::class)->delete($reportid);
             } else {
-                report_manager::cancel($reportid);
+                di::get(report_manager::class)->cancel($reportid);
                 if ($action === 'cancel and rerun') {
-                    report_manager::rerun($reportid);
+                    di::get(report_manager::class)->rerun($reportid);
                 }
             }
         });
@@ -436,7 +437,7 @@ class behat_report_ai_analysis extends behat_base {
         try {
             $this->with_user($this->user_id($username), static function () use ($action, $report): void {
                 if ($action === 'edit') {
-                    report_manager::save(
+                    di::get(report_manager::class)->save(
                         (object) ['title' => $report->title, 'prompt' => $report->prompt],
                         scope_builder::from_json($report->scope_details),
                         (int) $report->id

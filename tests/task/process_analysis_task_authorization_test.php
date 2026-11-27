@@ -73,7 +73,7 @@ final class process_analysis_task_authorization_test extends analysis_task_testc
         $factory->expects($this->never())->method('get_all_providers');
         di::set(provider_factory::class, $factory);
         $s->provider->onavailable = static function () use ($s): void {
-            report_manager::cancel((int) $s->report->id);
+            di::get(report_manager::class)->cancel((int) $s->report->id);
         };
         $s->task->execute();
 

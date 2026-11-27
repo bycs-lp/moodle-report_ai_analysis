@@ -25,6 +25,7 @@
 
 require_once(__DIR__ . '/../../config.php');
 
+use core\di;
 use report_ai_analysis\form\create_form;
 use report_ai_analysis\local\report_access;
 use report_ai_analysis\local\report_manager;
@@ -103,7 +104,7 @@ if ($mform->is_cancelled()) {
     redirect($indexurl);
 } else if ($data = $mform->get_data()) {
     try {
-        report_manager::save($data, $mform->get_scope($data), $reportid ?: null);
+        di::get(report_manager::class)->save($data, $mform->get_scope($data), $reportid ?: null);
         $saved = true;
     } catch (moodle_exception $exception) {
         if (!report_manager::is_availability_error($exception)) {

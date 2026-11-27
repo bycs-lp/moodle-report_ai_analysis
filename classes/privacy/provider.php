@@ -26,6 +26,7 @@
 namespace report_ai_analysis\privacy;
 
 use core\context;
+use core\di;
 use core_privacy\local\metadata\collection;
 use core_privacy\local\request\approved_contextlist;
 use core_privacy\local\request\approved_userlist;
@@ -251,7 +252,7 @@ class provider implements
         [$contextsql, $contextparams] = self::context_filter([(int) $context->id], 'ctx');
         $reportids = $DB->get_fieldset_sql("SELECT r.id FROM {report_ai_analysis_reports} r WHERE {$contextsql}", $contextparams);
         foreach ($reportids as $reportid) {
-            report_manager::delete_for_privacy((int) $reportid);
+            di::get(report_manager::class)->delete_for_privacy((int) $reportid);
         }
 
         // Also cover unlinked legacy logs and logs whose parent no longer exists, in this context only.
@@ -307,7 +308,7 @@ class provider implements
         );
 
         foreach ($reportids as $reportid) {
-            report_manager::delete_for_privacy((int) $reportid);
+            di::get(report_manager::class)->delete_for_privacy((int) $reportid);
         }
     }
 

@@ -25,6 +25,7 @@
 
 require_once(__DIR__ . '/../../config.php');
 
+use core\di;
 use report_ai_analysis\output\index_page;
 use report_ai_analysis\local\report_access;
 use report_ai_analysis\local\report_manager;
@@ -73,7 +74,7 @@ if ($action && $reportid) {
 
         if ($confirm) {
             require_sesskey();
-            report_manager::delete($reportid);
+            di::get(report_manager::class)->delete($reportid);
             $message = get_string('reportdeleted', 'report_ai_analysis');
             redirect($url, $message, null, \core\output\notification::NOTIFY_SUCCESS);
         } else {
@@ -105,7 +106,7 @@ if ($action && $reportid) {
     } else if ($action === 'cancel') {
         report_access::require_manage($report, 'report/ai_analysis:delete');
         require_sesskey();
-        report_manager::cancel($reportid);
+        di::get(report_manager::class)->cancel($reportid);
         redirect($url, get_string('reportcancelled', 'report_ai_analysis'), null, \core\output\notification::NOTIFY_SUCCESS);
     }
 }

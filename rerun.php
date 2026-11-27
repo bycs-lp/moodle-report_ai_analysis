@@ -25,6 +25,7 @@
 
 require_once(__DIR__ . '/../../config.php');
 
+use core\di;
 use report_ai_analysis\local\report_access;
 use report_ai_analysis\local\report_manager;
 use report_ai_analysis\output\ai_availability;
@@ -98,7 +99,7 @@ if (!$confirm) {
 }
 
 try {
-    report_manager::rerun($id);
+    di::get(report_manager::class)->rerun($id);
 } catch (moodle_exception $exception) {
     if (!report_manager::is_availability_error($exception)) {
         throw $exception;

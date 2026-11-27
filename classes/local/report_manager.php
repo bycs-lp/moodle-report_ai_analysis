@@ -37,6 +37,7 @@ use stdClass;
  * Serialises report mutations and queues a distinct generation for each new run.
  *
  * Locks protect short database transitions only, never an external AI request.
+ * Resolve the instance with \core\di::get(report_manager::class).
  *
  * @package    report_ai_analysis
  * @copyright  2026 ISB Bayern
@@ -50,7 +51,7 @@ class report_manager {
      * @param int $reportid Report identifier
      * @return lock Acquired lock
      */
-    public static function get_lock(int $reportid): lock {
+    public function get_lock(int $reportid): lock {
         $lock = lock_config::get_lock_factory('report_ai_analysis')->get_lock('report:' . $reportid, 10);
         if (!$lock) {
             throw new \moodle_exception('locktimeout');
@@ -88,7 +89,7 @@ class report_manager {
      * @param int|null $reportid Existing report identifier
      * @return int Saved report identifier
      */
-    public static function save(stdClass $data, scope_builder $scope, ?int $reportid = null): int {
+    public function save(stdClass $data, scope_builder $scope, ?int $reportid = null): int {
         global $DB, $USER;
 
         $context = course_context::instance($scope->get_course_in_scope());
@@ -104,7 +105,7 @@ class report_manager {
             throw new \moodle_exception($code, 'report_ai_analysis');
         }
         $scope->validate_sources();
-        $lock = $reportid ? self::get_lock($reportid) : null;
+        $lock = $reportid ? $this->get_lock($reportid) : null;
         try {
             $transaction = $DB->start_delegated_transaction();
             if ($reportid) {
@@ -131,7 +132,7 @@ class report_manager {
             if (!$reportid) {
                 $report->id = $DB->insert_record('report_ai_analysis_reports', $report);
             }
-            self::queue_run($report, $scope, report_action::CREATE, (int) $USER->id);
+            $this->queue_run($report, $scope, report_action::CREATE, (int) $USER->id);
             $event = $reportid ? report_updated::class : report_created::class;
             $event::create(['context' => $context, 'objectid' => $report->id])->trigger();
             $transaction->allow_commit();
@@ -151,10 +152,10 @@ class report_manager {
      *
      * @param int $reportid Report identifier
      */
-    public static function rerun(int $reportid): void {
+    public function rerun(int $reportid): void {
         global $DB, $USER;
 
-        $lock = self::get_lock($reportid);
+        $lock = $this->get_lock($reportid);
         try {
             $transaction = $DB->start_delegated_transaction();
             $report = $DB->get_record('report_ai_analysis_reports', ['id' => $reportid], '*', MUST_EXIST);
@@ -167,7 +168,7 @@ class report_manager {
                 throw new \moodle_exception('error_contextmismatch', 'report_ai_analysis');
             }
             $scope->validate_sources();
-            self::queue_run($report, $scope, report_action::RERUN, (int) $USER->id);
+            $this->queue_run($report, $scope, report_action::RERUN, (int) $USER->id);
             report_rerun::create(['context' => context::instance_by_id($report->contextid), 'objectid' => $reportid])->trigger();
             $transaction->allow_commit();
         } catch (\Throwable $exception) {
@@ -185,10 +186,10 @@ class report_manager {
      *
      * @param int $reportid Report identifier
      */
-    public static function cancel(int $reportid): void {
+    public function cancel(int $reportid): void {
         global $DB;
 
-        $lock = self::get_lock($reportid);
+        $lock = $this->get_lock($reportid);
         try {
             $transaction = $DB->start_delegated_transaction();
             $report = $DB->get_record('report_ai_analysis_reports', ['id' => $reportid], '*', MUST_EXIST);
@@ -200,7 +201,7 @@ class report_manager {
                     'runversion' => (int) $report->runversion + 1,
                     'timemodified' => di::get(clock::class)->time(),
                 ]);
-                self::remove_queued_tasks($reportid);
+                $this->remove_queued_tasks($reportid);
                 // Unpublished individual results are no longer needed; the subject rows remain for privacy discovery.
                 $DB->set_field('report_ai_analysis_users', 'ai_result', null, ['reportid' => $reportid]);
                 // Existing responses are no longer needed; a still-running request wipes its late ID itself.
@@ -226,8 +227,8 @@ class report_manager {
      *
      * @param int $reportid Report identifier
      */
-    public static function delete(int $reportid): void {
-        self::delete_record($reportid, true);
+    public function delete(int $reportid): void {
+        $this->delete_record($reportid, true);
     }
 
     /**
@@ -235,8 +236,8 @@ class report_manager {
      *
      * @param int $reportid Report identifier in the approved context
      */
-    public static function delete_for_privacy(int $reportid): void {
-        self::delete_record($reportid, false);
+    public function delete_for_privacy(int $reportid): void {
+        $this->delete_record($reportid, false);
     }
 
     /**
@@ -244,14 +245,14 @@ class report_manager {
      *
      * @param int $courseid Course being deleted by core
      */
-    public static function delete_course(int $courseid): void {
+    public function delete_course(int $courseid): void {
         global $DB;
 
         $context = course_context::instance($courseid);
         $reports = $DB->get_recordset('report_ai_analysis_reports', ['contextid' => $context->id], '', 'id');
         try {
             foreach ($reports as $report) {
-                self::delete_for_privacy((int) $report->id);
+                $this->delete_for_privacy((int) $report->id);
             }
         } finally {
             $reports->close();
@@ -267,7 +268,7 @@ class report_manager {
      * @param report_action $action Action whose capability is required at execution time
      * @param int $userid Actual requesting actor
      */
-    private static function queue_run(stdClass $report, scope_builder $scope, report_action $action, int $userid): void {
+    private function queue_run(stdClass $report, scope_builder $scope, report_action $action, int $userid): void {
         global $DB;
 
         // Do not destroy a usable result or its discovery map when queueing is unavailable.
@@ -299,7 +300,7 @@ class report_manager {
             $scope->get_participants_in_scope()
         );
         $DB->insert_records('report_ai_analysis_users', $subjects);
-        self::remove_queued_tasks((int) $report->id);
+        $this->remove_queued_tasks((int) $report->id);
         $task = new process_analysis_task();
         $task->set_userid($userid);
         $task->set_custom_data([
@@ -316,10 +317,10 @@ class report_manager {
      * @param int $reportid Report identifier
      * @param bool $interactive Whether to enforce interactive permissions and emit the deletion event
      */
-    private static function delete_record(int $reportid, bool $interactive): void {
+    private function delete_record(int $reportid, bool $interactive): void {
         global $DB;
 
-        $lock = self::get_lock($reportid);
+        $lock = $this->get_lock($reportid);
         try {
             $transaction = $DB->start_delegated_transaction();
             $report = $DB->get_record('report_ai_analysis_reports', ['id' => $reportid]);
@@ -331,7 +332,7 @@ class report_manager {
                 if (!empty($report->legacydata)) {
                     log_store::anonymize_legacy((int) $report->contextid);
                 }
-                self::remove_queued_tasks($reportid);
+                $this->remove_queued_tasks($reportid);
                 $DB->delete_records('report_ai_analysis_users', ['reportid' => $reportid]);
                 $DB->delete_records('report_ai_analysis_reports', ['id' => $reportid]);
                 $context = context::instance_by_id($report->contextid, IGNORE_MISSING);
@@ -360,7 +361,7 @@ class report_manager {
      *
      * @param int $reportid Report identifier
      */
-    private static function remove_queued_tasks(int $reportid): void {
+    private function remove_queued_tasks(int $reportid): void {
         global $DB;
 
         // Filter on the serialised report ID instead of loading and decoding every queued analysis task of the site.

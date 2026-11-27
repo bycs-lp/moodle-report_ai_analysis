@@ -25,6 +25,7 @@
 
 require_once(__DIR__ . '/../../config.php');
 
+use core\di;
 use report_ai_analysis\local\report_access;
 use report_ai_analysis\local\report_manager;
 use report_ai_analysis\output\view_page;
@@ -58,7 +59,7 @@ if ($action === 'delete') {
     report_access::require_manage($report, 'report/ai_analysis:delete');
 
     if ($confirm) {
-        report_manager::delete($id);
+        di::get(report_manager::class)->delete($id);
         redirect(
             new moodle_url('/report/ai_analysis/index.php', ['courseid' => $context->instanceid]),
             get_string('reportdeleted', 'report_ai_analysis'),

@@ -327,7 +327,7 @@ final class run_lifecycle {
     private function transition(Closure $callback): mixed {
         global $DB;
 
-        $lock = report_manager::get_lock((int) $this->run->id);
+        $lock = di::get(report_manager::class)->get_lock((int) $this->run->id);
         try {
             $report = $this->get_current_report();
             $hadtransaction = $DB->is_transaction_started();

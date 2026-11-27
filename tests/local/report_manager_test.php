@@ -59,7 +59,7 @@ final class report_manager_test extends \advanced_testcase {
         // Saving overrides caller-supplied identity and status, then links exactly one owner-scoped task.
         $s = $this->scenario();
         $before = time();
-        $id = report_manager::save((object) [
+        $id = $this->manager()->save((object) [
             'title' => 'Saved report', 'prompt' => 'Analyse the selected contributions.',
             'userid' => 99999, 'status' => 'completed', 'runversion' => 99,
         ], $s->scope);
@@ -80,9 +80,9 @@ final class report_manager_test extends \advanced_testcase {
         $provider = $this->createMock(ai_request_provider::class);
         $provider->expects($this->never())->method('require_available');
         di::set(ai_request_provider::class, $provider);
-        report_manager::cancel($id);
+        $this->manager()->cancel($id);
         $this->assertSame('cancelled', $DB->get_field('report_ai_analysis_reports', 'status', ['id' => $id]));
-        report_manager::delete($id);
+        $this->manager()->delete($id);
         $this->assertFalse($DB->record_exists('report_ai_analysis_reports', ['id' => $id]));
         $this->assertSame([], manager::get_adhoc_tasks(process_analysis_task::class));
 
@@ -97,20 +97,20 @@ final class report_manager_test extends \advanced_testcase {
             di::set(ai_request_provider::class, $provider);
             try {
                 if ($operation === 'save') {
-                    report_manager::save(
+                    $this->manager()->save(
                         (object) ['title' => 'Replacement', 'prompt' => 'New replacement prompt'],
                         $s->scope,
                         (int) $report->id
                     );
                 } else {
-                    report_manager::rerun((int) $report->id);
+                    $this->manager()->rerun((int) $report->id);
                 }
                 $this->fail('Unavailable queueing must fail before resetting the report');
             } catch (\moodle_exception $exception) {
                 $this->assertSame('error_terms_not_accepted', $exception->errorcode);
             }
             $this->assertEquals($snapshot, $this->snapshot());
-            report_manager::get_lock((int) $report->id)->release();
+            $this->manager()->get_lock((int) $report->id)->release();
         }
 
         // Deletion failure rolls back earlier log/mapping changes before returning and releasing its lock.
@@ -124,7 +124,7 @@ final class report_manager_test extends \advanced_testcase {
         $DB = $double;
         try {
             try {
-                report_manager::delete((int) $report->id);
+                $this->manager()->delete((int) $report->id);
                 $this->fail('Deletion failure must escape after rollback');
             } catch (\dml_write_exception $exception) {
                 $this->assertTrue($fault->triggered);
@@ -160,11 +160,11 @@ final class report_manager_test extends \advanced_testcase {
         global $DB;
 
         $s = $this->scenario();
-        $id = report_manager::save((object) ['title' => 'Partial', 'prompt' => 'Analyse the selected contributions.'], $s->scope);
+        $id = $this->manager()->save((object) ['title' => 'Partial', 'prompt' => 'Analyse the selected contributions.'], $s->scope);
         $this->assertTrue($DB->record_exists('report_ai_analysis_users', ['reportid' => $id]));
         $DB->set_field('report_ai_analysis_users', 'ai_result', '<p>Unpublished result</p>', ['reportid' => $id]);
 
-        report_manager::cancel($id);
+        $this->manager()->cancel($id);
 
         $subjects = $DB->get_records('report_ai_analysis_users', ['reportid' => $id]);
         $this->assertNotEmpty($subjects);
@@ -178,13 +178,13 @@ final class report_manager_test extends \advanced_testcase {
      */
     public function test_cancel_removes_only_the_report_task(): void {
         $s = $this->scenario();
-        $id = report_manager::save((object) ['title' => 'Queued', 'prompt' => 'Analyse the selected contributions.'], $s->scope);
+        $id = $this->manager()->save((object) ['title' => 'Queued', 'prompt' => 'Analyse the selected contributions.'], $s->scope);
         $similar = new process_analysis_task();
         $similar->set_custom_data(['reportid' => (int) ($id . '1'), 'runversion' => 1, 'contextid' => (int) $s->context->id]);
         manager::queue_adhoc_task($similar);
         $this->assertCount(2, manager::get_adhoc_tasks(process_analysis_task::class));
 
-        report_manager::cancel($id);
+        $this->manager()->cancel($id);
 
         $remaining = manager::get_adhoc_tasks(process_analysis_task::class);
         $this->assertCount(1, $remaining);
@@ -199,11 +199,11 @@ final class report_manager_test extends \advanced_testcase {
 
         $s = $this->scenario();
         $sink = $this->redirectEvents();
-        $id = report_manager::save((object) ['title' => 'Audited', 'prompt' => 'Analyse the selected contributions.'], $s->scope);
-        report_manager::save((object) ['title' => 'Audited', 'prompt' => 'Analyse the edited contributions.'], $s->scope, $id);
-        report_manager::cancel($id);
-        report_manager::rerun($id);
-        report_manager::delete($id);
+        $id = $this->manager()->save((object) ['title' => 'Audited', 'prompt' => 'Analyse the selected contributions.'], $s->scope);
+        $this->manager()->save((object) ['title' => 'Audited', 'prompt' => 'Analyse the edited contributions.'], $s->scope, $id);
+        $this->manager()->cancel($id);
+        $this->manager()->rerun($id);
+        $this->manager()->delete($id);
         $events = array_values(array_filter(
             $sink->get_events(),
             static fn($event): bool => $event->component === 'report_ai_analysis'
@@ -230,6 +230,15 @@ final class report_manager_test extends \advanced_testcase {
      */
     public static function queueing_operations(): array {
         return [['save'], ['rerun']];
+    }
+
+    /**
+     * Get the report manager from the container.
+     *
+     * @return report_manager Report manager
+     */
+    private function manager(): report_manager {
+        return di::get(report_manager::class);
     }
 
     /**

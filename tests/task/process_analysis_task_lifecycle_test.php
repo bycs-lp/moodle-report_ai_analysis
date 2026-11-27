@@ -102,7 +102,7 @@ final class process_analysis_task_lifecycle_test extends analysis_task_testcase 
         global $DB;
 
         $s = $this->scenario();
-        report_manager::delete((int) $s->report->id);
+        di::get(report_manager::class)->delete((int) $s->report->id);
         $s->task->execute();
         $this->assertFalse($DB->record_exists('report_ai_analysis_reports', ['id' => $s->report->id]));
         $this->assertSame([], $s->provider->requests);
@@ -198,11 +198,11 @@ final class process_analysis_task_lifecycle_test extends analysis_task_testcase 
         $s->provider->onrequest = function () use ($s, $operation, $code, &$expected, &$replacement): prompt_response {
             $id = (int) $s->report->id;
             if ($operation === 'delete') {
-                report_manager::delete($id);
+                di::get(report_manager::class)->delete($id);
             } else {
-                report_manager::cancel($id);
+                di::get(report_manager::class)->cancel($id);
                 if ($operation !== 'cancel') {
-                    report_manager::rerun($id);
+                    di::get(report_manager::class)->rerun($id);
                     if ($operation === 'replacement completes') {
                         $replacement = new request_provider();
                         $replacement->onrequest = static fn(): prompt_response =>
@@ -269,7 +269,7 @@ final class process_analysis_task_lifecycle_test extends analysis_task_testcase 
         $expected = null;
         $s->provider->onrequest = function (array $request, int $number) use ($s, &$expected): prompt_response {
             if ($number === 2) {
-                report_manager::cancel((int) $s->report->id);
+                di::get(report_manager::class)->cancel((int) $s->report->id);
                 $expected = $this->snapshot($s);
             }
             return request_provider::success('<p>Late individual ' . $number . '</p>');
@@ -293,8 +293,8 @@ final class process_analysis_task_lifecycle_test extends analysis_task_testcase 
         $s->provider->createlogs = false;
         $newlogid = 0;
         $s->provider->onrequest = function () use ($s, &$newlogid): prompt_response {
-            report_manager::cancel((int) $s->report->id);
-            report_manager::rerun((int) $s->report->id);
+            di::get(report_manager::class)->cancel((int) $s->report->id);
+            di::get(report_manager::class)->rerun((int) $s->report->id);
             $newlogid = (int) $this->analysis_log($s, 'KEEP_NEW_GENERATION_LOG')->id;
             return prompt_response::create_from_result('unlinked-response', new usage(1), '<p>Old response without ID</p>');
         };

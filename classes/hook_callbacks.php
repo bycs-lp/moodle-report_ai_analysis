@@ -25,6 +25,7 @@
 
 namespace report_ai_analysis;
 
+use core\di;
 use core_course\hook\before_course_deleted;
 use local_ai_manager\hook\purpose_usage;
 use report_ai_analysis\local\ai_request_provider;
@@ -44,7 +45,7 @@ class hook_callbacks {
      * @param before_course_deleted $hook The hook carrying the course record
      */
     public static function before_course_deleted(before_course_deleted $hook): void {
-        report_manager::delete_course((int) $hook->course->id);
+        di::get(report_manager::class)->delete_course((int) $hook->course->id);
     }
 
     /**
