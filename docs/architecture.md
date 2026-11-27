@@ -5,10 +5,13 @@ MBS-11031 separates authorisation, lifecycle, collection and presentation. This 
 ## Boundaries
 
 - `local\report_access`: shared object-level checks for lists, direct endpoints, exports and mutations.
-- `local\report_manager`: the only interactive mutation boundary; transactions and report locks protect generation changes and task queueing.
+- `local\report_manager`: the only interactive mutation boundary; transactions and report locks protect generation changes and task queueing. Resolve it with `di::get(report_manager::class)`.
 - `scope_builder` and `data_collector`: course-only selection, current source authorisation, global budgets and per-author attribution.
-- `task\process_analysis_task`: revalidate the queued actor, collect, call the injectable request adapter and commit only into the current generation.
-- `local\ai_request_provider`: public AI Manager request API, not a direct connector or HTTP client.
+- `local\provider\*`: one provider per source type (`mod_forum`, `block_ai_chat`). A provider lists its selectable sources, collects them, validates the snapshot of its own data and maps source IDs. A new source type needs a provider and an entry in `source_registry`.
+- `task\process_analysis_task`: orchestrates one run of the queued actor; the steps live in `local\run` (see [Execution of a run](#execution-of-a-run)).
+- `local\ai_backend` / `local\ai_request_provider`: public AI Manager request API, not a direct connector or HTTP client. `request()` returns a `local\ai_result`; nothing outside the adapter reads `prompt_response`.
+- `local\config`: typed access to the plugin settings, resolved with `di::get(config::class)`.
+- `exception\*`: typed failures; `retryable_exception` carries the transient error codes, `source_exception` and its subclasses the source failures.
 - `local\report_exporter`: clean prompt/result presentation shared by the detail page and downloadable formats.
 - `privacy\provider` and `local\log_store`: creator/subject discovery, separated exports and public AI-Manager data wiping.
 
@@ -30,6 +33,50 @@ The request adapter must accept the AI Manager's options array:
 `ai_request_provider::perform_request(string $purpose, string $prompt, string $component, int $contextid, array $options = []): local_ai_manager\local\prompt_response`.
 
 The worker passes `singleprompt`, `report_ai_analysis`, the report's course context and `['itemid' => $reportid]`. There is no `timeout` option and no unconditional `forcenewitemid` on re-run. The Behat adapter uses this signature; missing options support is an integration failure, not something tests silently ignore.
+
+## Execution of a run
+
+`process_analysis_task::execute()` only calls named steps. The classes in `local\run` hold the logic:
+
+| Class | Responsibility |
+| --- | --- |
+| `run_lifecycle` | State transitions of the generation (start, sources, partial results, completion, failure) under the report lock |
+| `actor_guard` | Access checks of the queued actor |
+| `prompt_builder` | Instruction prefix and prompt budget |
+| `analysis_mode` | Strategy for splitting requests and assembling the result: `aggregated_mode`, `individual_mode` |
+| `response_logs` | AI Manager logs of the run, anonymised after each response and in `finally` |
+| `failure_policy` | Classification of failures: retryable, obsolete, error code |
+
+```mermaid
+sequenceDiagram
+    participant T as process_analysis_task
+    participant L as run_lifecycle
+    participant M as analysis_mode
+    participant B as ai_backend
+    T->>T: get_run(), acquire_locks()
+    T->>L: start(), restore_scope()
+    T->>B: require_available()
+    T->>L: assert_access()
+    T->>T: collect()
+    T->>M: prepare()
+    T->>L: store_sources()
+    T->>B: require_quota()
+    loop each request of the mode
+        T->>L: assert_snapshot(request payload)
+        T->>B: request()
+        T->>M: store_result()
+    end
+    T->>L: assert_snapshot(full payload)
+    T->>L: complete()
+    Note over T,L: on failure: failure_policy decides, then store_failure()
+```
+
+A new analysis mode is a new `analysis_mode` subclass selected in `analysis_mode::for_scope()`.
+
+### Two retry mechanisms
+
+1. **Typed transient failures** (`retryable_exception`): `run_lifecycle::store_failure()` queues a new task for the same generation with an increased `retry_count`. This is bounded by the `retry_on_failure` setting and `config::MAX_RETRIES`.
+2. **Busy locks**: if the run or request lock is held, the task throws `locktimeout` and the Moodle task runner retries it with its own fail delay. This is not counted against `retry_on_failure`; a retry after a finished run is a harmless no-op.
 
 ## Atomic runs
 

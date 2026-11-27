@@ -26,6 +26,20 @@ The current AI Manager generator only implements `create_request_log_entry()` an
 
 The negative availability step changes genuine persisted consent, quota, purpose assignment or tenant state. HTTP requests therefore exercise the real configuration and widgets, not a worker-process-only mock. Adding test bypasses to production hooks, availability classes or endpoints is not part of this strategy.
 
+## PHPUnit structure
+
+Each test method covers one behaviour and starts from a fresh database. Scenario variants use `#[DataProvider]`.
+
+| Area | Tests |
+| --- | --- |
+| Worker | `tests/task/process_analysis_task_{success,failure,authorization,lifecycle,snapshot}_test.php`, shared setup in `tests/classes/analysis_task_testcase.php` |
+| Request adapter | `tests/task/ai_request_provider_test.php` |
+| Manager, exporter, config, logs, upgrade | `tests/local/*_test.php` |
+| Providers | `tests/local/provider/` |
+| Privacy, hooks, scope, collector | `tests/*_test.php` |
+
+The worker tests are slow because of the per-test reset (about 30 minutes together). Run only the classes affected by a change.
+
 ## Synchronous worker boundary
 
 [The Behat context](../tests/behat/behat_report_ai_analysis.php) resolves a report by its unique title, finds exactly one actual queued task and obtains it through `core\task\manager::get_adhoc_task()`, including its lock. It runs the full worker under the queue record's `userid`, not the Behat admin and not automatically the owner, and completes the original task through the core task manager. Unexpected exceptions release the task through the failure path and are rethrown.
