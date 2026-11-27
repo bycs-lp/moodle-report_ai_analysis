@@ -213,9 +213,13 @@ class create_form extends \moodleform {
                 'multiple' => true,
                 'ajax' => 'report_ai_analysis/participant_selector',
                 'data-courseid' => $courseid,
-                'valuehtmlcallback' => static function ($userid): string|false {
+                // Submitted values are rendered again, so only name users enrolled in this course.
+                'valuehtmlcallback' => static function ($userid) use ($context): string|false {
                     $user = \core_user::get_user((int) $userid);
-                    return $user && !$user->deleted ? s(fullname($user)) : false;
+                    if (!$user || $user->deleted || !is_enrolled($context, $user)) {
+                        return false;
+                    }
+                    return s(fullname($user, has_capability('moodle/site:viewfullnames', $context)));
                 },
             ]
         );

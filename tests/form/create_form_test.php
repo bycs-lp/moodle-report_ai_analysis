@@ -269,6 +269,17 @@ final class create_form_test extends \advanced_testcase {
         $this->assertSame(fullname($participant), $options->item(0)->getAttribute('data-html'));
         $this->assertStringNotContainsString(fullname($other), $form->render());
 
+        // A forged ID of a user outside the course is never resolved to a name when the form is shown again.
+        $outsider = $this->getDataGenerator()->create_user(['firstname' => 'Foreign', 'lastname' => 'Outsider']);
+        create_form::mock_submit(['title' => '', 'prompt' => 'short', 'all_participants' => 0,
+            'participants' => [(int) $participant->id, (int) $outsider->id]]);
+        $form = $this->get_form();
+        $this->assertNull($form->get_data());
+        $html = $form->render();
+        $this->assertStringContainsString(fullname($participant), $html);
+        $this->assertStringNotContainsString(fullname($outsider), $html);
+        $_POST = [];
+
         // Legacy participant/role fields load into the current form rather than disappearing.
         $legacy = create_form::get_initial_data((object) [
             'title' => 'Legacy report',
