@@ -27,30 +27,13 @@ namespace report_ai_analysis;
 #[\PHPUnit\Framework\Attributes\CoversClass(source_registry::class)]
 final class source_registry_test extends \advanced_testcase {
     /**
-     * The registry exposes exactly the enabled source types, their whitelisted plugins and the reverse mapping.
-     *
-     * Blocks and the forum module are supported while AI placements and other activities are not, plugin
-     * whitelisting accepts only the AI chat block and the forum, and each supported plugin maps back to its
-     * source type while unknown types and plugins fail closed.
+     * Only the AI chat block and the forum may be analysed; other components fail closed.
      */
-    public function test_supported_types_plugins_and_mapping(): void {
-        // Supported types are exactly the enabled block and forum sources.
-        $this->assertEqualsCanonicalizing(['block', 'mod_forum'], source_registry::get_supported_types());
-        $this->assertTrue(source_registry::is_supported('mod_forum'));
-        $this->assertFalse(source_registry::is_supported('invalid_type'));
-
-        // Only the whitelisted plugins are allowed and AI placements never are.
-        $this->assertEqualsCanonicalizing(['block_ai_chat', 'mod_forum'], source_registry::get_all_allowed_plugins());
-        $this->assertSame(['block_ai_chat'], source_registry::get_allowed_plugins('block'));
-        $this->assertTrue(source_registry::is_plugin_allowed('mod_forum', 'mod_forum'));
-        $this->assertFalse(source_registry::is_plugin_allowed('block', 'block_html'));
-        $this->assertFalse(source_registry::is_plugin_allowed('aiplacement', 'aiplacement_courseassist'));
-        $this->assertSame([], source_registry::get_allowed_plugins('invalid_type'));
-
-        // Plugins map back to their source type; unknown plugins map to null.
-        $this->assertSame('block', source_registry::get_source_type_for_plugin('block_ai_chat'));
-        $this->assertSame('mod_forum', source_registry::get_source_type_for_plugin('mod_forum'));
-        $this->assertNull(source_registry::get_source_type_for_plugin('aiplacement_courseassist'));
-        $this->assertNull(source_registry::get_source_type_for_plugin('invalid_plugin'));
+    public function test_allowed_sources(): void {
+        $this->assertTrue(source_registry::is_allowed('block_ai_chat'));
+        $this->assertTrue(source_registry::is_allowed('mod_forum'));
+        $this->assertFalse(source_registry::is_allowed('block_html'));
+        $this->assertFalse(source_registry::is_allowed('aiplacement_courseassist'));
+        $this->assertFalse(source_registry::is_allowed('block'));
     }
 }

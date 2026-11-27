@@ -195,12 +195,11 @@ class data_collector {
      * Delegates formatting to individual providers.
      *
      * @param array $data Array of collected data.
-     * @param provider_factory|null $providerfactory Optional provider factory for testing.
      * @return string Formatted data.
      */
-    public function format_for_ai(array $data, ?provider_factory $providerfactory = null): string {
+    public function format_for_ai(array $data): string {
         $output = [];
-        foreach ($this->get_data_providers($data, $providerfactory) as $type => $providerclass) {
+        foreach ($this->get_data_providers($data) as $type => $providerclass) {
             try {
                 $formatted = $providerclass::format_for_ai($data[$type]);
             } catch (\Throwable $exception) {
@@ -285,15 +284,14 @@ class data_collector {
      * Delegates statistics calculation to individual providers.
      *
      * @param array $data Array of collected data.
-     * @param provider_factory|null $providerfactory Optional provider factory for testing.
      * @return array Statistics.
      */
-    public function get_statistics(array $data, ?provider_factory $providerfactory = null): array {
+    public function get_statistics(array $data): array {
         $stats = [
             'total_sources' => 0,
         ];
 
-        foreach ($this->get_data_providers($data, $providerfactory) as $type => $providerclass) {
+        foreach ($this->get_data_providers($data) as $type => $providerclass) {
             $providerstats = $providerclass::get_statistics($data[$type]);
             if ($providerstats) {
                 $stats[$type] = $providerstats;
@@ -311,16 +309,15 @@ class data_collector {
      * no further source reads and never treats stored scope metadata as an authority or a class name.
      *
      * @param array $data Collected provider data.
-     * @param provider_factory|null $factory Optional alternative factory for compatibility/testing.
      * @return array<string, class-string<base_provider>> Implementations keyed by provider type.
      */
-    private function get_data_providers(array $data, ?provider_factory $factory = null): array {
+    private function get_data_providers(array $data): array {
         if (!$data) {
             return [];
         }
-        $providers = $factory ? [] : $this->collectedproviders;
+        $providers = $this->collectedproviders;
         if (!$providers) {
-            foreach (($factory ?? $this->providerfactory)->discover_providers() as $classname) {
+            foreach ($this->providerfactory->discover_providers() as $classname) {
                 $providers[$classname::get_type()] = $classname;
             }
         }

@@ -337,24 +337,7 @@ class scope_builder {
         return $limit > 0 ? $limit : self::DEFAULT_MAX_INDIVIDUAL_SUBJECTS;
     }
 
-    /**
-     * Get allowed AI plugins for conversation data collection.
-     *
-     * @return array Array of allowed plugin names.
-     */
-    public static function get_allowed_ai_plugins(): array {
-        return source_registry::get_all_allowed_plugins();
-    }
 
-    /**
-     * Validate if AI plugin is allowed.
-     *
-     * @param string $pluginname The plugin name to validate.
-     * @return bool True if plugin is allowed.
-     */
-    public static function is_allowed_ai_plugin(string $pluginname): bool {
-        return source_registry::get_source_type_for_plugin($pluginname) !== null;
-    }
 
     /**
      * Get course ID in scope.
@@ -457,23 +440,6 @@ class scope_builder {
         $this->get_block_contexts_in_scope();
     }
 
-    /**
-     * Get selectable, supported sources for this course and the current viewer.
-     *
-     * @return array Source identifiers mapped to display names.
-     */
-    public function get_available_sources(): array {
-        $builder = new self($this->courseid, $this->db);
-        $modinfo = get_fast_modinfo($this->courseid);
-        $sources = [];
-        foreach ($builder->get_activities_in_scope() as $cmid) {
-            $sources['cm_' . $cmid] = $modinfo->get_cm($cmid)->get_formatted_name();
-        }
-        foreach ($builder->get_block_contexts_in_scope() as $contextid) {
-            $sources['block_' . $contextid] = get_string('pluginname', 'block_ai_chat') . ' (' . $contextid . ')';
-        }
-        return $sources;
-    }
 
     /**
      * Get participants (users) in scope.

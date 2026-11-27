@@ -66,7 +66,7 @@ final class provider_factory_test extends \advanced_testcase {
         $this->assertNotContains(provider_factory::class, $providers);
         foreach ($providers as $classname) {
             $this->assertTrue(is_subclass_of($classname, base_provider::class));
-            $this->assertNotNull(source_registry::get_source_type_for_plugin($classname::get_type()));
+            $this->assertTrue(source_registry::is_allowed($classname::get_type()));
         }
 
         // The MUC key stores the class list on a miss.

@@ -77,7 +77,7 @@ class provider_factory {
             if (!is_string($classname) || !is_subclass_of($classname, base_provider::class)) {
                 continue;
             }
-            if (source_registry::get_source_type_for_plugin($classname::get_type()) === null) {
+            if (!source_registry::is_allowed($classname::get_type())) {
                 continue;
             }
             try {
