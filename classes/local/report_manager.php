@@ -201,6 +201,8 @@ class report_manager {
                     'timemodified' => di::get(clock::class)->time(),
                 ]);
                 self::remove_queued_tasks($reportid);
+                // Unpublished individual results are no longer needed; the subject rows remain for privacy discovery.
+                $DB->set_field('report_ai_analysis_users', 'ai_result', null, ['reportid' => $reportid]);
                 // Existing responses are no longer needed; a still-running request wipes its late ID itself.
                 log_store::anonymize_report((int) $report->contextid, $reportid);
                 report_cancelled::create([

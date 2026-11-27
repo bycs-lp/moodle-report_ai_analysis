@@ -153,6 +153,26 @@ final class report_manager_test extends \advanced_testcase {
     }
 
     /**
+     * Cancelling discards unpublished individual results but keeps the subjects discoverable.
+     */
+    public function test_cancel_discards_partial_individual_results(): void {
+        global $DB;
+
+        $s = $this->scenario();
+        $id = report_manager::save((object) ['title' => 'Partial', 'prompt' => 'Analyse the selected contributions.'], $s->scope);
+        $this->assertTrue($DB->record_exists('report_ai_analysis_users', ['reportid' => $id]));
+        $DB->set_field('report_ai_analysis_users', 'ai_result', '<p>Unpublished result</p>', ['reportid' => $id]);
+
+        report_manager::cancel($id);
+
+        $subjects = $DB->get_records('report_ai_analysis_users', ['reportid' => $id]);
+        $this->assertNotEmpty($subjects);
+        foreach ($subjects as $subject) {
+            $this->assertNull($subject->ai_result);
+        }
+    }
+
+    /**
      * Removing queued work matches the exact report ID, never a longer ID with the same digits.
      */
     public function test_cancel_removes_only_the_report_task(): void {
