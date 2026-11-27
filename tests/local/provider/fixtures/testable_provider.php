@@ -103,4 +103,24 @@ class testable_provider extends base_provider {
     #[\Override]
     public function assert_snapshot(array $data, participant_resolver $participants): void {
     }
+
+    /**
+     * Fixture identifiers use the 'test' prefix.
+     *
+     * @return string[] Identifier prefixes
+     */
+    #[\Override]
+    public static function get_source_prefixes(): array {
+        return ['test'];
+    }
+
+    /**
+     * The fixture offers no selectable sources.
+     *
+     * @return array<string, string> Display names keyed by source identifier
+     */
+    #[\Override]
+    public function get_selectable_sources(): array {
+        return [];
+    }
 }

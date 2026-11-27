@@ -92,7 +92,7 @@ class block_ai_chat_provider extends base_provider {
             throw new \moodle_exception('error_ai_chat_not_available', 'report_ai_analysis');
         }
         $this->scopebuilder->validate_sources();
-        $contextids = $this->scopebuilder->get_block_contexts_in_scope();
+        $contextids = $this->get_source_ids_in_scope();
         $timerange = $this->scopebuilder->get_timerange_in_scope();
         $remaining = $this->maxrecords;
         $examined = 0;
@@ -353,6 +353,52 @@ class block_ai_chat_provider extends base_provider {
         ];
     }
 
+    #[\Override]
+    public static function get_source_prefixes(): array {
+        return ['block'];
+    }
+
+    /**
+     * Get the visible AI chat blocks of the scope course which the acting user may view.
+     *
+     * Only course-owned blocks are supported; system, dashboard and other-course logs are not course sources.
+     *
+     * @return array<string, string> Block names keyed by 'block_' and the block context ID
+     */
+    #[\Override]
+    public function get_selectable_sources(): array {
+        global $DB;
+
+        $coursecontext = \core\context\course::instance($this->scopebuilder->get_course_in_scope());
+        $sql = "SELECT ctx.id
+                  FROM {context} ctx
+                  JOIN {block_instances} bi ON bi.id = ctx.instanceid
+                  JOIN {block} b ON b.name = bi.blockname
+                 WHERE ctx.contextlevel = :contextblock
+                   AND bi.parentcontextid = :parentcontextid
+                   AND bi.blockname = :blockname
+                   AND b.visible = 1
+                   AND NOT EXISTS (
+                       SELECT 1 FROM {block_positions} bp
+                        WHERE bp.blockinstanceid = bi.id AND bp.contextid = :positioncontext AND bp.visible = 0
+                   )
+              ORDER BY ctx.id";
+        $params = [
+            'contextblock' => CONTEXT_BLOCK,
+            'parentcontextid' => $coursecontext->id,
+            'positioncontext' => $coursecontext->id,
+            'blockname' => 'ai_chat',
+        ];
+        $sources = [];
+        foreach ($DB->get_fieldset_sql($sql, $params) as $contextid) {
+            $blockcontext = context::instance_by_id($contextid);
+            if (has_capability('moodle/block:view', $blockcontext) && has_capability('block/ai_chat:view', $blockcontext)) {
+                $sources['block_' . $contextid] = get_string('pluginname', 'block_ai_chat');
+            }
+        }
+        return $sources;
+    }
+
     /**
      * Check that a block identifier belongs to an AI Chat instance owned by this course.
      *
@@ -392,7 +438,7 @@ class block_ai_chat_provider extends base_provider {
         $rows = $data;
         $scope = $this->scopebuilder;
         $adapter = $this->ailogprovider;
-        $contexts = $scope->get_block_contexts_in_scope();
+        $contexts = $this->get_source_ids_in_scope();
         $authorentries = [];
         $windowfull = [];
         $remaining = base_provider::HARD_RECORD_LIMIT;

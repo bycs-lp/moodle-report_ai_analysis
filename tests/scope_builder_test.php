@@ -17,6 +17,8 @@
 namespace report_ai_analysis;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use report_ai_analysis\local\provider\block_ai_chat_provider;
+use report_ai_analysis\local\provider\mod_forum_provider;
 
 /**
  * Tests for scope_builder class.
@@ -51,8 +53,8 @@ final class scope_builder_test extends \advanced_testcase {
         $blockcontext = \context_block::instance($block->id);
         $resolved = (new scope_builder($course->id))
             ->with_sources(['cm_' . $forum->cmid, 'block_' . $blockcontext->id, 'forum_' . $forum->id]);
-        $this->assertSame([(int)$forum->cmid], $resolved->get_activities_in_scope());
-        $this->assertSame([(int)$blockcontext->id], $resolved->get_block_contexts_in_scope());
+        $this->assertSame(['cm_' . $forum->cmid], (new mod_forum_provider($resolved))->get_sources_in_scope());
+        $this->assertSame(['block_' . $blockcontext->id], (new block_ai_chat_provider($resolved))->get_sources_in_scope());
 
         // Malformed and unsupported identifiers are rejected with a descriptive coding exception.
         $invalidsources = [
@@ -91,9 +93,10 @@ final class scope_builder_test extends \advanced_testcase {
         $hidden = $generator->create_module('forum', ['course' => $restrictedcourse->id, 'visible' => 0]);
         $generator->create_module('quiz', ['course' => $restrictedcourse->id]);
         $this->setUser($teacher);
-        $this->assertSame([(int)$visible->cmid], (new scope_builder($restrictedcourse->id))->get_activities_in_scope());
+        $restricted = new mod_forum_provider(new scope_builder($restrictedcourse->id));
+        $this->assertSame(['cm_' . $visible->cmid], $restricted->get_sources_in_scope());
         try {
-            (new scope_builder($restrictedcourse->id))->with_sources(['cm_' . $hidden->cmid])->get_activities_in_scope();
+            (new scope_builder($restrictedcourse->id))->with_sources(['cm_' . $hidden->cmid])->validate_sources();
             $this->fail('Selected inaccessible activity was accepted');
         } catch (\moodle_exception $exception) {
             $this->assertSame('error_source_forbidden', $exception->errorcode);

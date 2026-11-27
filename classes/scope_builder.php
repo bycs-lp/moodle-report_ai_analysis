@@ -19,8 +19,11 @@ namespace report_ai_analysis;
 use cache;
 use core\context;
 use core\context\course as course_context;
+use core\di;
 use moodle_database;
 use report_ai_analysis\exception\source_forbidden_exception;
+use report_ai_analysis\local\provider\base_provider;
+use report_ai_analysis\local\provider\provider_factory;
 
 /**
  * Selection of a report: course, analysis mode and filters for sources, participants, roles, groups and time.
@@ -333,8 +336,6 @@ class scope_builder {
         return $limit > 0 ? $limit : self::DEFAULT_MAX_INDIVIDUAL_SUBJECTS;
     }
 
-
-
     /**
      * Get course ID in scope.
      *
@@ -345,97 +346,20 @@ class scope_builder {
     }
 
     /**
-     * Get course modules (activities) in scope.
-     *
-     * @return array Array of course module IDs.
-     */
-    public function get_activities_in_scope(): array {
-        $modinfo = get_fast_modinfo($this->courseid);
-        $allowed = [];
-        $legacy = [];
-        foreach ($modinfo->get_cms() as $cm) {
-            if ($cm->modname === 'forum' && $cm->uservisible && has_capability('mod/forum:viewdiscussion', $cm->context)) {
-                $allowed[] = (int)$cm->id;
-                $legacy['forum_' . $cm->instance] = (int)$cm->id;
-            }
-        }
-
-        if (!$this->get_sources_in_scope()) {
-            return $allowed;
-        }
-
-        $selected = $this->extract_ids_by_prefix('cm_');
-        foreach ($this->get_sources_in_scope() as $source) {
-            if (str_starts_with($source, 'forum_')) {
-                if (!isset($legacy[$source])) {
-                    throw new source_forbidden_exception();
-                }
-                $selected[] = $legacy[$source];
-            }
-        }
-        if (array_diff($selected, $allowed)) {
-            throw new source_forbidden_exception();
-        }
-        return array_values(array_unique($selected));
-    }
-
-    /**
-     * Get block context IDs in scope.
-     *
-     * Returns context IDs, not block instance IDs, as these are used
-     * for AI chat conversations linked to block contexts.
-     *
-     * @return array Array of block context IDs.
-     */
-    public function get_block_contexts_in_scope(): array {
-        // Only course-owned blocks are supported; system, dashboard and other-course logs are not course sources.
-        $coursecontext = course_context::instance($this->courseid);
-        $sql = "SELECT ctx.id
-                  FROM {context} ctx
-                  JOIN {block_instances} bi ON bi.id = ctx.instanceid
-                  JOIN {block} b ON b.name = bi.blockname
-                 WHERE ctx.contextlevel = :contextblock
-                   AND bi.parentcontextid = :parentcontextid
-                   AND bi.blockname = :blockname
-                   AND b.visible = 1
-                   AND NOT EXISTS (
-                       SELECT 1 FROM {block_positions} bp
-                        WHERE bp.blockinstanceid = bi.id AND bp.contextid = :positioncontext AND bp.visible = 0
-                   )
-              ORDER BY ctx.id";
-
-        $params = [
-            'contextblock' => CONTEXT_BLOCK,
-            'parentcontextid' => $coursecontext->id,
-            'positioncontext' => $coursecontext->id,
-            'blockname' => 'ai_chat',
-        ];
-
-        $allowed = [];
-        foreach ($this->db->get_fieldset_sql($sql, $params) as $contextid) {
-            $blockcontext = context::instance_by_id($contextid);
-            if (has_capability('moodle/block:view', $blockcontext) && has_capability('block/ai_chat:view', $blockcontext)) {
-                $allowed[] = (int)$contextid;
-            }
-        }
-        if (!$this->get_sources_in_scope()) {
-            return $allowed;
-        }
-        $selected = $this->extract_ids_by_prefix('block_');
-        if (array_diff($selected, $allowed)) {
-            throw new source_forbidden_exception();
-        }
-        return array_values(array_unique($selected));
-    }
-
-    /**
      * Validate every selected source, including sources whose provider would otherwise not be called.
      */
     public function validate_sources(): void {
-        $this->get_activities_in_scope();
-        $this->get_block_contexts_in_scope();
+        // Unavailable plugins still resolve their sources, so their selection fails as unavailable, not as forbidden.
+        $providers = di::get(provider_factory::class)->get_all_providers($this, includeunavailable: true);
+        foreach ($this->get_sources_in_scope() as $source) {
+            if (!array_filter($providers, static fn(base_provider $provider): bool => $provider->handles_source($source))) {
+                throw new source_forbidden_exception();
+            }
+        }
+        foreach ($providers as $provider) {
+            $provider->get_sources_in_scope();
+        }
     }
-
 
     /**
      * Get participants (users) in scope.
@@ -549,33 +473,10 @@ class scope_builder {
         }
 
         // Validate prefix against supported types.
-        $validprefixes = ['cm', 'block', 'forum'];
+        $validprefixes = di::get(provider_factory::class)->get_source_prefixes();
         if (!in_array($prefix, $validprefixes, true)) {
             throw new \coding_exception("Unsupported source type: {$prefix}. Valid: " . implode(', ', $validprefixes));
         }
-    }
-
-    /**
-     * Extract IDs from sources array by prefix.
-     *
-     * @param string $prefix Prefix to match (e.g., 'cm_', 'block_').
-     * @return array Array of extracted IDs.
-     */
-    private function extract_ids_by_prefix(string $prefix): array {
-        if (!isset($this->scope->filters->sources)) {
-            return [];
-        }
-
-        $ids = [];
-        $prefixlen = strlen($prefix);
-
-        foreach ($this->scope->filters->sources as $source) {
-            if (strpos($source, $prefix) === 0) {
-                $ids[] = (int) substr($source, $prefixlen);
-            }
-        }
-
-        return $ids;
     }
 
     /**

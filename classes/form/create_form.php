@@ -26,6 +26,7 @@
 namespace report_ai_analysis\form;
 
 use core\di;
+use report_ai_analysis\local\provider\provider_factory;
 use report_ai_analysis\output\ai_availability;
 use report_ai_analysis\scope_builder;
 use report_ai_analysis\template_manager;
@@ -139,22 +140,10 @@ class create_form extends \moodleform {
      * @param int $courseid The course ID
      */
     private function add_activity_filter(\MoodleQuickForm $mform, int $courseid): void {
+        // Every available provider offers the sources the acting user may analyse.
         $scope = new scope_builder($courseid);
-        $modinfo = get_fast_modinfo($courseid);
-        $cms = $modinfo->get_cms();
-        foreach ($scope->get_activities_in_scope() as $cmid) {
-            $cm = $cms[$cmid] ?? null;
-            if ($cm && $cm->modname === 'forum' && $cm->uservisible && has_capability('mod/forum:viewdiscussion', $cm->context)) {
-                $this->sources['cm_' . $cm->id] = $cm->get_formatted_name();
-            }
-        }
-
-        // The scope resolves supported, authorized AI chat block contexts.
-        foreach ($scope->get_block_contexts_in_scope() as $contextid) {
-            $blockcontext = \core\context::instance_by_id($contextid);
-            if (has_capability('moodle/block:view', $blockcontext)) {
-                $this->sources['block_' . $contextid] = get_string('pluginname', 'block_ai_chat');
-            }
+        foreach (di::get(provider_factory::class)->get_all_providers($scope) as $provider) {
+            $this->sources += $provider->get_selectable_sources();
         }
 
         if ($this->sources) {

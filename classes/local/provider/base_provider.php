@@ -17,6 +17,7 @@
 namespace report_ai_analysis\local\provider;
 
 use core_text;
+use report_ai_analysis\exception\source_forbidden_exception;
 use report_ai_analysis\local\participant_resolver;
 use report_ai_analysis\scope_builder;
 
@@ -129,6 +130,66 @@ abstract class base_provider {
      * @param participant_resolver $participants Participants in scope, shared by the checks of one run
      */
     abstract public function assert_snapshot(array $data, participant_resolver $participants): void;
+
+    /**
+     * Get the prefixes of the source identifiers this provider handles, e.g. 'cm' for 'cm_123'.
+     *
+     * @return string[] Identifier prefixes
+     */
+    abstract public static function get_source_prefixes(): array;
+
+    /**
+     * Get the sources of this provider in the scope course which the acting user may analyse.
+     *
+     * @return array<string, string> Display names keyed by canonical source identifier
+     */
+    abstract public function get_selectable_sources(): array;
+
+    /**
+     * Get the canonical identifiers of this provider's sources in scope.
+     *
+     * Without a selection, all selectable sources are in scope. A selected source of this provider
+     * which the acting user may not analyse fails closed.
+     *
+     * @return string[] Canonical source identifiers
+     */
+    public function get_sources_in_scope(): array {
+        $selectable = array_keys($this->get_selectable_sources());
+        $selected = $this->scopebuilder->get_sources_in_scope();
+        if (!$selected) {
+            return $selectable;
+        }
+        $own = array_map(
+            fn(string $source): string => $this->get_canonical_source($source),
+            array_filter($selected, fn(string $source): bool => $this->handles_source($source))
+        );
+        if (array_diff($own, $selectable)) {
+            throw new source_forbidden_exception();
+        }
+        return array_values(array_unique($own));
+    }
+
+    /**
+     * Map an alternative identifier of a handled source to its canonical identifier.
+     *
+     * @param string $source Handled source identifier
+     * @return string Canonical source identifier
+     */
+    protected function get_canonical_source(string $source): string {
+        return $source;
+    }
+
+    /**
+     * Get the numeric IDs of this provider's sources in scope.
+     *
+     * @return int[] IDs following the identifier prefix
+     */
+    protected function get_source_ids_in_scope(): array {
+        return array_map(
+            static fn(string $source): int => (int) substr($source, strrpos($source, '_') + 1),
+            $this->get_sources_in_scope()
+        );
+    }
 
     /**
      * Check whether this provider handles a course-bound source identifier.

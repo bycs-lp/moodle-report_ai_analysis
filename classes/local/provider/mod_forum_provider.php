@@ -109,7 +109,7 @@ class mod_forum_provider extends base_provider {
             throw new \moodle_exception('error_forum_not_available', 'report_ai_analysis');
         }
         $this->scopebuilder->validate_sources();
-        $cmids = $this->scopebuilder->get_activities_in_scope();
+        $cmids = $this->get_source_ids_in_scope();
         if (!$cmids) {
             return [];
         }
@@ -559,6 +559,45 @@ class mod_forum_provider extends base_provider {
         ];
     }
 
+    #[\Override]
+    public static function get_source_prefixes(): array {
+        return ['cm', 'forum'];
+    }
+
+    /**
+     * Get the visible forums of the scope course whose discussions the acting user may view.
+     *
+     * @return array<string, string> Forum names keyed by 'cm_' and the course module ID
+     */
+    #[\Override]
+    public function get_selectable_sources(): array {
+        $sources = [];
+        foreach (get_fast_modinfo($this->scopebuilder->get_course_in_scope())->get_cms() as $cm) {
+            if ($cm->modname === 'forum' && $cm->uservisible && has_capability('mod/forum:viewdiscussion', $cm->context)) {
+                $sources['cm_' . $cm->id] = $cm->get_formatted_name();
+            }
+        }
+        return $sources;
+    }
+
+    /**
+     * Map a legacy forum instance identifier to the identifier of its course module.
+     *
+     * @param string $source Handled source identifier
+     * @return string Canonical source identifier
+     */
+    #[\Override]
+    protected function get_canonical_source(string $source): string {
+        if (preg_match('/^forum_([1-9][0-9]*)$/', $source, $matches)) {
+            foreach (get_fast_modinfo($this->scopebuilder->get_course_in_scope())->get_instances_of('forum') as $cm) {
+                if ((int) $cm->instance === (int) $matches[1]) {
+                    return 'cm_' . $cm->id;
+                }
+            }
+        }
+        return $source;
+    }
+
     /**
      * Resolve only supported forum identifiers belonging to this course.
      *
@@ -592,7 +631,7 @@ class mod_forum_provider extends base_provider {
         $adapter = $this->forumvaultprovider;
         $forums = $adapter->get_forum_vault()->get_from_ids(array_unique(array_column($rows, 'forumid')));
         $discussions = $adapter->get_vault_factory()->get_discussion_vault()->get_from_ids(array_column($rows, 'discussionid'));
-        $cmids = $scope->get_activities_in_scope();
+        $cmids = $this->get_source_ids_in_scope();
         foreach ($rows as $row) {
             $forum = $forums[$row['forumid']] ?? null;
             $discussion = $discussions[$row['discussionid']] ?? null;

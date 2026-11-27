@@ -57,9 +57,10 @@ class provider_factory {
      *
      * Only class names are cached. Availability is checked again to respect plugin enable/disable changes.
      *
-     * @return string[] Available supported provider classes.
+     * @param bool $includeunavailable Whether allowlisted providers of disabled plugins are included
+     * @return string[] Supported provider classes.
      */
-    public function discover_providers(): array {
+    public function discover_providers(bool $includeunavailable = false): array {
         if ($this->providerclasses === null) {
             $cached = $this->cache->get(self::CACHE_KEY);
             if (is_array($cached)) {
@@ -81,7 +82,7 @@ class provider_factory {
                 continue;
             }
             try {
-                if ($classname::is_available()) {
+                if ($includeunavailable || $classname::is_available()) {
                     $providers[] = $classname;
                 }
             } catch (\Throwable $exception) {
@@ -117,11 +118,16 @@ class provider_factory {
      *
      * @param scope_builder $scopebuilder Scope builder.
      * @param int $maxrecords Initial record budget.
+     * @param bool $includeunavailable Whether allowlisted providers of disabled plugins are included
      * @return base_provider[] Providers.
      */
-    public function get_all_providers(scope_builder $scopebuilder, int $maxrecords = 1000): array {
+    public function get_all_providers(
+        scope_builder $scopebuilder,
+        int $maxrecords = 1000,
+        bool $includeunavailable = false
+    ): array {
         $providers = [];
-        foreach ($this->discover_providers() as $classname) {
+        foreach ($this->discover_providers($includeunavailable) as $classname) {
             $cachekey = $classname . '_' . spl_object_id($scopebuilder) . '_' . $maxrecords;
             if (!isset($this->providerinstances[$cachekey])) {
                 $this->providerinstances[$cachekey] = new $classname($scopebuilder, $maxrecords);
@@ -131,6 +137,19 @@ class provider_factory {
             $providers[] = $provider;
         }
         return $providers;
+    }
+
+    /**
+     * Get the identifier prefixes of all supported sources, including those of disabled plugins.
+     *
+     * @return string[] Identifier prefixes
+     */
+    public function get_source_prefixes(): array {
+        $prefixes = [];
+        foreach ($this->discover_providers(true) as $classname) {
+            array_push($prefixes, ...$classname::get_source_prefixes());
+        }
+        return array_values(array_unique($prefixes));
     }
 
     /**
